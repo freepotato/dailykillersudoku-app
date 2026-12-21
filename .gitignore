@@ -1,29 +1,6 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-*.egg-info/
-.eggs/
-dist/
+DerivedData/
 build/
-*.egg
-
-# Virtual environment
-venv/
-.venv/
-env/
-
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# OS
-Thumbs.db
+*.xcuserstate
+xcuserdata/
 .DS_Store
-desktop.ini
-
-# PySide6 cache
-.pyside6_cache/
+.build/

@@ -1,0 +1,15 @@
+name: iOS build
+on:
+  push:
+  pull_request:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test puzzle decoding
+        run: |
+          swiftc DailyKiller/Model.swift Tests/ModelTests.swift -o "$RUNNER_TEMP/model-tests"
+          "$RUNNER_TEMP/model-tests" Tests/fixtures.json
+      - name: Build for iOS Simulator
+        run: xcodebuild -project DailyKiller.xcodeproj -scheme DailyKiller -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/DerivedData" build
