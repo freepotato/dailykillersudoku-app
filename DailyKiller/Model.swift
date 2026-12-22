@@ -115,3 +115,36 @@ struct SitePuzzle: Decodable {
     let board_base64: String
     let solution_base64: String
 }
+
+// Enumerates killer-cage combinations: distinct digits 1...maxDigit of a given
+// count that add up to a sum. Mirrors the website's DKS.Combinations runner.
+enum Combinations {
+    static func generate(sum: Int, size: Int, maxDigit: Int) -> [[Int]] {
+        guard size > 0, sum > 0, size <= maxDigit else { return [] }
+        var result: [[Int]] = []
+
+        func recurse(remaining: Int, count: Int, smallest: Int, picked: inout [Int]) {
+            if count == 0 {
+                if remaining == 0 { result.append(picked) }
+                return
+            }
+            // Smallest possible sum of `count` strictly increasing digits.
+            let minSum = count * smallest + count * (count - 1) / 2
+            // Largest possible sum: the top `count` digits of the range.
+            let maxSum = count * maxDigit - count * (count - 1) / 2
+            guard remaining >= minSum, remaining <= maxSum else { return }
+
+            let firstMax = min(maxDigit - count + 1, remaining)
+            guard firstMax >= smallest else { return }
+            for digit in smallest...firstMax {
+                picked.append(digit)
+                recurse(remaining: remaining - digit, count: count - 1, smallest: digit + 1, picked: &picked)
+                picked.removeLast()
+            }
+        }
+
+        var picked: [Int] = []
+        recurse(remaining: sum, count: size, smallest: 1, picked: &picked)
+        return result
+    }
+}

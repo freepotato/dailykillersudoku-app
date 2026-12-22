@@ -8,9 +8,9 @@ struct Website {
         case missing, response(Int), format
         var errorDescription: String? {
             switch self {
-            case .missing: return "Puzzle not found on the website."
-            case .response(let code): return "Website returned HTTP \(code)."
-            case .format: return "The website puzzle format could not be read."
+            case .missing: return Loc.string("Puzzle not found on the website.")
+            case .response(let code): return Loc.format("Website returned HTTP %ld.", code)
+            case .format: return Loc.string("The website puzzle format could not be read.")
             }
         }
     }
@@ -28,16 +28,52 @@ struct Website {
     }
     func fetch(_ id: Int) async throws -> Puzzle {
         let html = try await page("/puzzle/\(id)")
-        guard let marker = html.range(of: #"new\s+DKS\.Puzzle\s*\(\s*"#, options: .regularExpression) else { throw Failure.format }
-        // JSONDecoder needs only the balanced JSON object, excluding the JavaScript wrapper.
-        let tail = html[marker.upperBound...]
-        guard let end = tail.range(of: #"\}\s*\)"#, options: .regularExpression) else { throw Failure.format }
-        let json = String(tail[..<end.lowerBound]) + "}"
+        guard let json = Self.extractPuzzleJSON(html) else { throw Failure.format }
         guard let config = try? JSONDecoder().decode(SitePuzzle.self, from: Data(json.utf8)),
               config.id == id, let board = Data(siteBase64: config.board_base64),
               let solution = Data(siteBase64: config.solution_base64),
               Puzzle.validate(board, solution) else { throw Failure.format }
         return Puzzle(id: id, date: config.date, difficulty: config.difficulty, board: board, solution: solution)
+    }
+
+    // The site embeds the puzzle either as `new DKS.Puzzle({...})` (current)
+    // or in an older quoted form. Pull out the balanced JSON object.
+    static func extractPuzzleJSON(_ html: String) -> String? {
+        guard let call = html.range(of: "DKS.Puzzle(") else { return nil }
+        var index = call.upperBound
+        while index < html.endIndex, html[index].isWhitespace { index = html.index(after: index) }
+        guard index < html.endIndex else { return nil }
+
+        if html[index] == "{" {
+            var depth = 0
+            var inString = false
+            var escaped = false
+            let start = index
+            while index < html.endIndex {
+                let ch = html[index]
+                if inString {
+                    if escaped { escaped = false }
+                    else if ch == "\\" { escaped = true }
+                    else if ch == "\"" { inString = false }
+                } else if ch == "\"" {
+                    inString = true
+                } else if ch == "{" {
+                    depth += 1
+                } else if ch == "}" {
+                    depth -= 1
+                    if depth == 0 { return String(html[start...index]) }
+                }
+                index = html.index(after: index)
+            }
+            return nil
+        }
+
+        // Legacy quoted payload: locate the opening quote, then the closing `})`.
+        guard html[index] == "\"",
+              let marker = html.range(of: #"new\s+DKS\.Puzzle\s*\(\s*"#, options: .regularExpression) else { return nil }
+        let tail = html[marker.upperBound...]
+        guard let end = tail.range(of: #"\}\s*\)"#, options: .regularExpression) else { return nil }
+        return String(tail[..<end.lowerBound]) + "}"
     }
     func latest() async throws -> Int {
         let formatter = DateFormatter()

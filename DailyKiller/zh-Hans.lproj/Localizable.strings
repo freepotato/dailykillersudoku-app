@@ -1,0 +1,71 @@
+/* Shared */
+"OK" = "好";
+"Cancel" = "取消";
+"Done" = "完成";
+"Settings" = "设置";
+"Home" = "首页";
+"Start again" = "重新开始";
+
+/* Home */
+"Puzzle number" = "题号";
+"Open" = "打开";
+"Search stored puzzles by number or date" = "按题号或日期搜索已存题目";
+"%ld stored" = "已存 %ld 道";
+"Loading puzzle…" = "正在加载题目…";
+"Load more" = "加载更多";
+"Puzzle %ld" = "题目 %ld";
+"%@ · Difficulty %ld/10" = "%@ · 难度 %ld/10";
+
+/* Puzzle */
+"Difficulty %ld/10" = "难度 %ld/10";
+"Cage relationships" = "笼关系";
+"Cage %ld %@ Cage %ld" = "笼 %ld %@ 笼 %ld";
+"Undo" = "撤销";
+"Check" = "检查";
+"Hint" = "提示";
+"Clear" = "清除";
+"Notes" = "草稿";
+"Pause" = "暂停";
+"Resume" = "继续";
+"Paused" = "已暂停";
+"Solved" = "已完成";
+"Combinations" = "可能的组合";
+"Comb" = "组合";
+"Menu" = "菜单";
+"How am I doing?" = "我做对了吗？";
+"Cage %ld · Sum %ld · %ld cells" = "笼 %ld · 和 %ld · %ld 格";
+"Select a cell to see possible combinations." = "选中一个格子即可查看该笼可能的数字组合。";
+"No combination is possible for this cage." = "该笼不存在合法组合。";
+"Show answer" = "显示答案";
+"The next unsolved cell will be filled in." = "确认后将自动填入下一个未完成格的正确答案。";
+"Clear this puzzle's progress?" = "清除这道题的进度？";
+"Puzzle solved!" = "解答完成！";
+"All entered values are correct." = "所有已填数字都正确。";
+"%ld incorrect value(s)." = "有 %ld 个错误数字。";
+"Sudoku board. Select cells to enter numbers." = "数独棋盘。选择格子后输入数字。";
+
+/* Settings */
+"Appearance" = "外观";
+"Theme" = "主题";
+"Language" = "语言";
+"Follow system" = "跟随系统";
+"Light" = "浅色";
+"Dark" = "深色";
+"Settings button on the left" = "齿轮按钮位于左侧";
+"Puzzle library" = "题库";
+"%ld puzzles stored" = "已存储 %ld 道题目";
+"Download puzzle library" = "下载题库";
+"Stop downloading" = "停止下载";
+"Source" = "来源";
+"Puzzle content belongs to dailykillersudoku.com." = "题目内容版权归 dailykillersudoku.com 所有。";
+"Download not started" = "尚未开始下载";
+"Downloading %ld / %ld" = "正在下载 %ld / %ld";
+"Download paused: %@" = "下载已暂停：%@";
+"Up to date · %ld stored" = "已是最新 · 已存 %ld 道";
+
+/* Errors */
+"Local storage: %@" = "本地存储：%@";
+"Could not save progress: %@" = "无法保存进度：%@";
+"Puzzle not found on the website." = "网站上找不到这道题目。";
+"Website returned HTTP %ld." = "网站返回 HTTP %ld。";
+"The website puzzle format could not be read." = "无法解析网站的题目格式。";
