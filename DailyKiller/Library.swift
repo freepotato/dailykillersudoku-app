@@ -1,4 +1,39 @@
 import SwiftUI
+import UIKit
+
+// Dedicated observable for the puzzle clock label. Keeping the per-second tick
+// out of Library's @Published surface prevents PuzzleScreen and its Canvas
+// board from re-rendering every second.
+final class PuzzleClock: ObservableObject {
+    @Published var seconds = 0
+
+    var text: String {
+        let h = seconds / 3600, m = (seconds % 3600) / 60, s = seconds % 60
+        return h > 0
+            ? String(format: "%d:%02d:%02d", h, m, s)
+            : String(format: "%02d:%02d", m, s)
+    }
+}
+
+// Consistent, lightweight tactile feedback for game controls. Generators are
+// reused statically; each call is a no-op when the device has no Taptic Engine.
+enum Haptics {
+    private static let light = UIImpactFeedbackGenerator(style: .light)
+    private static let soft = UIImpactFeedbackGenerator(style: .soft)
+    private static let medium = UIImpactFeedbackGenerator(style: .medium)
+    private static let selection = UISelectionFeedbackGenerator()
+    private static let notification = UINotificationFeedbackGenerator()
+
+    static func digit() { light.impactOccurred(intensity: 0.8) }
+    static func erase() { soft.impactOccurred(intensity: 0.9) }
+    static func undo() { soft.impactOccurred(intensity: 0.7) }
+    static func hint() { medium.impactOccurred(intensity: 0.8) }
+    static func tap() { selection.selectionChanged() }
+    static func check(wrong: Bool) {
+        notification.notificationOccurred(wrong ? .warning : .success)
+    }
+    static func solved() { notification.notificationOccurred(.success) }
+}
 
 @MainActor
 final class Library: ObservableObject {
@@ -10,9 +45,20 @@ final class Library: ObservableObject {
     }
 
     @Published var current: Puzzle?
+    // Set once during start() when the most recently touched puzzle is still
+    // unfinished; RootView consumes it to restore that screen on cold launch.
+    @Published private(set) var launchResumeID: Int?
     @Published var progress = Progress(count: 0)
     @Published var rows: [PuzzleRow] = []
     @Published var search = ""
+    // Home feed: completed counter, today's website puzzles, paginated recent.
+    @Published var completedCount = 0
+    @Published var today: DayFeed?
+    @Published var todayFailed = false
+    @Published var todayLoading = false
+    @Published var recent: [PuzzleRow] = []
+    @Published var recentHasMore = false
+    @Published var loadingRecent = false
     @Published var settings = false
     @Published var settingsOnLeft = UserDefaults.standard.bool(forKey: "settingsOnLeft") {
         didSet { UserDefaults.standard.set(settingsOnLeft, forKey: "settingsOnLeft") }
@@ -26,14 +72,20 @@ final class Library: ObservableObject {
     @Published var downloading = false
     @Published var state = DownloadState.idle
     @Published var error: String?
-    @Published var loading = false
     @Published var total = 0
     @Published var selected: Set<Int> = []
+    // Cells flagged red by the last "How am I doing?" check. Transient and
+    // session-only: any edit clears the marks; never persisted.
+    @Published var wrongCells: Set<Int> = []
     @Published var message: String?
     // Automatic pencil mode: after the first digit entered into an unchanged
     // selection, further digits toggle pencil marks instead of replacing it.
     private var draft = false
-    @Published var elapsedSeconds = 0
+    // Tick bookkeeping stays private: per-second changes are published through
+    // `clock`, so only the toolbar time label re-renders instead of the whole
+    // PuzzleScreen (whose Canvas board would otherwise redraw every second).
+    private var elapsedSeconds = 0
+    let clock = PuzzleClock()
     @Published var timerPaused = false
     private var store: Store?
     private let site = Website()
@@ -42,11 +94,22 @@ final class Library: ObservableObject {
     private var initialized = false
     private var downloadTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
+    // Monotonic token invalidating in-flight open(_:) calls after home() or a
+    // newer open, preventing a stale network response from replacing current.
+    private var openGeneration = 0
+    // Debounces full-table search while the user is typing.
+    private var searchTask: Task<Void, Never>?
 
     // Cages covered by the current selection, in selection order, used by the
     // combinations panel. One cell, part of a cage, or several cages all work.
     var focusedCages: [(index: Int, sum: Int, size: Int, combinations: [[Int]])] {
         guard let p = current, p.kind != 0, !selected.isEmpty else { return [] }
+        // Resolve sums once and bucket cage sizes in a single pass instead of
+        // recomputing p.sums (which itself scans the puzzle) per cage and
+        // filtering all cells for every cage.
+        let sums = p.sums
+        var sizeByCage: [Int: Int] = [:]
+        for cell in 0..<p.count { sizeByCage[p.cage(cell), default: 0] += 1 }
         var seen = Set<Int>()
         var cages: [Int] = []
         for cell in selected.sorted() where cell >= 0 && cell < p.count {
@@ -54,15 +117,11 @@ final class Library: ObservableObject {
             if seen.insert(cage).inserted { cages.append(cage) }
         }
         return cages.map { cage in
-            let size = (0..<p.count).filter { p.cage($0) == cage }.count
-            let combos = Combinations.generate(sum: p.sums[cage], size: size, maxDigit: p.size)
-            return (cage, p.sums[cage], size, combos)
+            let size = sizeByCage[cage] ?? 0
+            let sum = sums[cage]
+            let combos = Combinations.generate(sum: sum, size: size, maxDigit: p.size)
+            return (cage, sum, size, combos)
         }
-    }
-
-    var timeText: String {
-        let h = elapsedSeconds / 3600, m = (elapsedSeconds % 3600) / 60, s = elapsedSeconds % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
     }
 
     var preferredScheme: ColorScheme? {
@@ -85,33 +144,57 @@ final class Library: ObservableObject {
     func start() {
         guard !initialized else { return }
         initialized = true
+        // Paint the cached today feed before any async work so a cold launch on
+        // the same UTC day renders instantly without waiting for the network.
+        // Stale feeds are left for loadToday() to replace (or fall back to).
+        loadCachedToday(acceptStale: false)
         do {
-            store = try Store()
+            let db = try Store()
+            store = db
             refreshRows()
+            // Honor the README promise: the last-touched unfinished puzzle is
+            // restored on cold launch. Require its puzzle row to exist so a
+            // dangling progress row cannot push a screen stuck on Loading.
+            if let id = try? db.lastModified(),
+               (try? db.puzzleExists(id)) == true {
+                launchResumeID = id
+            }
         } catch { self.error = Loc.format("Local storage: %@", error.localizedDescription) }
     }
 
     // MARK: timer
     func startTimer() {
         timerTask?.cancel()
-        timerPaused = false
+        // timerPaused is restored per puzzle in display(_:); do not reset it here.
         timerTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard let self, !Task.isCancelled else { return }
-                if !self.timerPaused, !(self.progress.completed) { self.elapsedSeconds += 1 }
+                if !self.timerPaused, !(self.progress.completed) {
+                    self.elapsedSeconds += 1
+                    self.clock.seconds = self.elapsedSeconds
+                    // Checkpoint the clock periodically so a jetsam kill or
+                    // termination while the screen is open loses at most 5s.
+                    if self.elapsedSeconds % 5 == 0 { self.persistElapsed() }
+                }
             }
         }
     }
-    func stopTimer() {
+    func persistElapsed() {
         if let id = current?.id { UserDefaults.standard.set(elapsedSeconds, forKey: "elapsed.\(id)") }
+    }
+    func stopTimer() {
+        persistElapsed()
         timerTask?.cancel()
         timerTask = nil
-        timerPaused = false
     }
+    // Pause is persisted per puzzle and survives leaving the screen; only an
+    // explicit Resume (or completion/reset) clears the flag.
     func togglePause() {
-        guard !progress.completed else { return }
+        guard !progress.completed, let id = current?.id else { return }
         timerPaused.toggle()
+        UserDefaults.standard.set(timerPaused, forKey: "paused.\(id)")
+        Haptics.tap()
     }
     func refreshRows() {
         do {
@@ -126,35 +209,174 @@ final class Library: ObservableObject {
             rows.append(contentsOf: next); offset += next.count
         } catch { self.error = error.localizedDescription }
     }
+
+    // MARK: home feed
+    private let recentPageSize = 50
+    // Persisted DayFeed so repeated launches on the same day need no network.
+    private let todayCacheKey = "dayFeed.cache.v1"
+
+    private static let utcDayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    // The site may still serve yesterday's date early in the UTC day, so the
+    // same three-day fallback window as Website.fetchToday defines "current".
+    private func isCurrentFeedDate(_ date: String) -> Bool {
+        (0...2).contains {
+            date == Self.utcDayFormatter.string(from: Date().addingTimeInterval(Double(-$0) * 86400))
+        }
+    }
+
+    @discardableResult
+    func loadCachedToday(acceptStale: Bool = false) -> Bool {
+        guard today == nil,
+              let data = UserDefaults.standard.data(forKey: todayCacheKey),
+              let feed = try? JSONDecoder().decode(DayFeed.self, from: data),
+              acceptStale || isCurrentFeedDate(feed.date) else { return false }
+        today = feed
+        return true
+    }
+
+    private func cacheToday(_ feed: DayFeed) {
+        if let data = try? JSONEncoder().encode(feed) {
+            UserDefaults.standard.set(data, forKey: todayCacheKey)
+        }
+    }
+
+    func activateHome() async {
+        start()
+        reloadRecent()
+        // Same-day launches already have the decoded cache from start(); only a
+        // new day (or a first launch) reaches the network.
+        if today == nil { await loadToday() }
+    }
+
+    func reloadRecent() {
+        do {
+            completedCount = try store?.completedCount() ?? 0
+            let page = try store?.recentRows(offset: 0, limit: recentPageSize) ?? []
+            recent = page
+            recentHasMore = page.count == recentPageSize
+            loadingRecent = false
+        } catch { self.error = Loc.format("Local storage: %@", error.localizedDescription) }
+    }
+
+    func loadMoreRecent() {
+        guard !loadingRecent, recentHasMore, let store else { return }
+        loadingRecent = true
+        let nextOffset = recent.count
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let page = try store.recentRows(offset: nextOffset, limit: self.recentPageSize)
+                self.recent.append(contentsOf: page)
+                self.recentHasMore = page.count == self.recentPageSize
+            } catch {
+                self.error = error.localizedDescription
+            }
+            self.loadingRecent = false
+        }
+    }
+
+    func loadToday() async {
+        guard !todayLoading else { return }
+        todayLoading = true
+        todayFailed = false
+        do {
+            let feed = try await site.fetchToday()
+            if let store {
+                for puzzle in feed.puzzles {
+                    if let stats = puzzle.stats { try? store.saveStats(stats, id: puzzle.id) }
+                }
+            }
+            today = feed
+            cacheToday(feed)
+        } catch {
+            // Offline / site error: keep the last known feed on screen even if
+            // its date has aged out of the current UTC window.
+            if today == nil, !loadCachedToday(acceptStale: true) { todayFailed = true }
+        }
+        todayLoading = false
+    }
+
     private func display(_ p: Puzzle) throws {
         guard let store else { return }
         progress = try store.progress(p.id, count: p.count)
         current = p
         selected = []; undoStack = []; draft = false
+        wrongCells = []
         elapsedSeconds = max(0, UserDefaults.standard.integer(forKey: "elapsed.\(p.id)"))
-        timerPaused = false
+        clock.seconds = elapsedSeconds
+        timerPaused = UserDefaults.standard.bool(forKey: "paused.\(p.id)")
     }
     // Opening a puzzle that is not stored yet downloads just that puzzle.
+    // Every call gets a generation token: tapping another puzzle (or leaving
+    // the screen) invalidates an in-flight download so its response can never
+    // replace the newer puzzle's state. There is no global loading guard, so a
+    // second puzzle can always start loading while the first request is away.
     func open(_ id: Int) async {
-        guard !loading, let store, id > 0 else { return }
-        loading = true
-        defer { loading = false }
+        openGeneration += 1
+        let generation = openGeneration
+        guard let store, id > 0 else { return }
         do {
             if let p = try store.puzzle(id) {
                 try display(p)
             } else {
-                let p = try await site.fetch(id)
-                try store.put(p); try display(p); refreshRows()
+                let fetched = try await site.fetch(id)
+                guard generation == openGeneration, !Task.isCancelled else { return }
+                try store.put(fetched.puzzle)
+                if let stats = fetched.stats { try? store.saveStats(stats, id: id) }
+                try display(fetched.puzzle)
+                refreshRows()
             }
+            guard generation == openGeneration, !Task.isCancelled else { return }
             startTimer()
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            guard generation == openGeneration else { return }
+            self.error = error.localizedDescription
+        }
+    }
+    // PuzzleScreen.onDisappear entry point. Only tear down the session when
+    // the disappearing screen actually owns `current`; otherwise (a download
+    // still in flight, or a newer puzzle already pushed) just invalidate the
+    // stale open without touching the active puzzle's timer/state.
+    func screenDisappeared(id: Int) {
+        if current?.id == id {
+            home()
+        } else {
+            openGeneration += 1
+        }
     }
     func home() {
+        openGeneration += 1
         stopTimer()
-        current = nil; selected = []; refreshRows()
+        current = nil; selected = []
+        refreshRows()
+        reloadRecent()
+    }
+    // Debounced search: the full-table LIKE query runs at most once per typing
+    // pause instead of on every keystroke.
+    func scheduleSearchRefresh() {
+        searchTask?.cancel()
+        searchTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.refreshRows()
+        }
+    }
+    func clearSearch() {
+        searchTask?.cancel()
+        search = ""
+        refreshRows()
     }
     private func persist() {
         guard let p = current else { return }
+        // Any saved edit supersedes the previous check's error highlights.
+        wrongCells = []
         do { try store?.save(progress, id: p.id) }
         catch { self.error = Loc.format("Could not save progress: %@", error.localizedDescription) }
     }
@@ -171,40 +393,67 @@ final class Library: ObservableObject {
         guard let p = current, !progress.completed, !timerPaused, (1...p.size).contains(digit) else { return }
         let editable = selected.filter { p.given($0) == 0 }
         guard !editable.isEmpty else { return }
-        undoStack.append(progress)
-        if undoStack.count > 200 { undoStack.removeFirst() }
         let bit = UInt16(1) << UInt16(digit - 1)
+        // Compute on a copy first: a press whose net result is identical to
+        // the current board (e.g. re-pressing the active digit) must neither
+        // flood the undo stack nor trigger completion/haptics.
+        var next = progress
         if draft {
             for i in editable {
-                if progress.values[i] != 0 {
-                    progress.notes[i] |= UInt16(1) << UInt16(progress.values[i] - 1)
-                    progress.values[i] = 0
+                if next.values[i] != 0 {
+                    next.notes[i] |= UInt16(1) << UInt16(next.values[i] - 1)
+                    next.values[i] = 0
                 }
-                progress.notes[i] ^= bit
+                next.notes[i] ^= bit
             }
         } else {
             for i in editable {
-                progress.values[i] = UInt8(digit)
-                progress.notes[i] = 0
+                next.values[i] = UInt8(digit)
+                next.notes[i] = 0
             }
             draft = true
         }
+        guard next.values != progress.values || next.notes != progress.notes else { return }
+        pushUndo()
+        progress = next
         updateCompletion()
         persist()
+        if progress.completed { Haptics.solved() } else { Haptics.digit() }
+    }
+    // Snapshots are capped so a long session cannot grow memory without bound.
+    private func pushUndo() {
+        undoStack.append(progress)
+        if undoStack.count > 200 { undoStack.removeFirst() }
     }
     // Clear every selected editable cell (value and pencil marks).
     func clearSelected() {
         guard let p = current, !progress.completed, !timerPaused else { return }
         let editable = selected.filter { p.given($0) == 0 }
         guard editable.contains(where: { progress.values[$0] != 0 || progress.notes[$0] != 0 }) else { return }
-        undoStack.append(progress)
-        if undoStack.count > 200 { undoStack.removeFirst() }
+        pushUndo()
         for i in editable {
             progress.values[i] = 0
             progress.notes[i] = 0
         }
         draft = false
         persist()
+        Haptics.erase()
+    }
+    // Menu-only bulk action: erase every user-entered value and pencil mark on
+    // the board. The clock keeps running and the snapshot stays undoable via
+    // the pad's Undo key, unlike reset()/Start again which also restarts time.
+    func clearAll() {
+        guard let p = current, !progress.completed, !timerPaused else { return }
+        let editable = (0..<p.count).filter { p.given($0) == 0 }
+        guard editable.contains(where: { progress.values[$0] != 0 || progress.notes[$0] != 0 }) else { return }
+        pushUndo()
+        for i in editable {
+            progress.values[i] = 0
+            progress.notes[i] = 0
+        }
+        draft = false
+        persist()
+        Haptics.erase()
     }
     private func updateCompletion() {
         guard let p = current else { return }
@@ -214,36 +463,48 @@ final class Library: ObservableObject {
         if progress.completed {
             message = Loc.string("Puzzle solved!")
             timerPaused = false
+            UserDefaults.standard.set(false, forKey: "paused.\(p.id)")
             UserDefaults.standard.set(elapsedSeconds, forKey: "elapsed.\(p.id)")
         }
     }
     func undo() {
-        guard let previous = undoStack.popLast() else { return }
+        // A completed board is terminal: undoing into a solved state would
+        // leave elapsed/paused UserDefaults inconsistent with progress. Use
+        // reset() ("Start again") to replay a finished puzzle.
+        guard !progress.completed, let previous = undoStack.popLast() else { return }
         progress = previous; draft = false; persist()
+        Haptics.undo()
     }
     func reset() {
         guard let p = current else { return }
-        undoStack.append(progress)
+        pushUndo()
         progress = Progress(count: p.count)
         elapsedSeconds = 0
+        clock.seconds = 0
         UserDefaults.standard.set(0, forKey: "elapsed.\(p.id)")
+        UserDefaults.standard.set(false, forKey: "paused.\(p.id)")
         timerPaused = false
         draft = false
         persist()
+        Haptics.erase()
     }
     func check() {
         guard let p = current else { return }
-        let wrong = (0..<p.count).filter { progress.values[$0] != 0 && Int(progress.values[$0]) != p.answer($0) }.count
-        message = wrong == 0
+        let wrong = (0..<p.count).filter { progress.values[$0] != 0 && Int(progress.values[$0]) != p.answer($0) }
+        wrongCells = Set(wrong)
+        message = wrong.isEmpty
             ? Loc.string("All entered values are correct.")
-            : Loc.format("%ld incorrect value(s).", wrong)
+            : Loc.format("%ld incorrect value(s).", wrong.count)
+        Haptics.check(wrong: !wrong.isEmpty)
     }
     func hint() {
-        guard let p = current, !progress.completed else { return }
+        guard let p = current, !progress.completed, !timerPaused else { return }
         let candidates = selected.sorted() + Array(0..<p.count)
         guard let i = candidates.first(where: { p.given($0) == 0 && Int(progress.values[$0]) != p.answer($0) }) else { return }
-        undoStack.append(progress); progress.values[i] = UInt8(p.answer(i)); progress.notes[i] = 0
+        pushUndo()
+        progress.values[i] = UInt8(p.answer(i)); progress.notes[i] = 0
         selected = [i]; draft = false; updateCompletion(); persist()
+        Haptics.hint()
     }
 
     // Downloads only run when the user asks for them from Settings.
@@ -264,17 +525,20 @@ final class Library: ObservableObject {
         defer { downloading = false; downloadTask = nil }
         do {
             let latest = try await site.latest()
-            if try store.puzzle(latest) == nil {
-                try store.put(try await site.fetch(latest))
+            if try !store.puzzleExists(latest) {
+                let fetched = try await site.fetch(latest)
+                try store.put(fetched.puzzle)
+                if let stats = fetched.stats { try? store.saveStats(stats, id: latest) }
                 refreshRows()
             }
             var cursor = max(1, UserDefaults.standard.integer(forKey: "syncCursor"))
             while cursor <= latest && !Task.isCancelled {
                 state = .running(cursor, latest)
-                if try store.puzzle(cursor) == nil {
+                if try !store.puzzleExists(cursor) {
                     do {
-                        let puzzle = try await site.fetch(cursor)
-                        try store.put(puzzle)
+                        let fetched = try await site.fetch(cursor)
+                        try store.put(fetched.puzzle)
+                        if let stats = fetched.stats { try? store.saveStats(stats, id: cursor) }
                     } catch Website.Failure.missing {
                         // A missing ID is a gap in the published catalog.
                     }

@@ -100,12 +100,41 @@ struct Progress: Codable {
     }
 }
 
+struct PuzzleStats: Codable, Equatable {
+    var attempted: Int
+    var solved: Int
+    var noHints: Int
+    // Website "Average solving time" in whole minutes. Optional because older
+    // cached rows / some page variants may not include it.
+    var averageMinutes: Int? = nil
+}
+
 struct PuzzleRow: Identifiable {
     let id: Int
     let date: String
     let difficulty: Int
     let completed: Bool
     let started: Bool
+    let kind: Int
+    let stats: PuzzleStats?
+    // Home "Recent" board snapshot: the full puzzle plus the progress as of
+    // the last saved modification. Nil for lightweight search/today rows.
+    var puzzle: Puzzle? = nil
+    var savedProgress: Progress? = nil
+}
+
+// One card from the website's by-date page (today's puzzle feed).
+struct DayPuzzle: Identifiable, Equatable, Codable {
+    let id: Int
+    let date: String
+    let difficulty: Int
+    let kind: Int
+    let stats: PuzzleStats?
+}
+
+struct DayFeed: Equatable, Codable {
+    let date: String
+    let puzzles: [DayPuzzle]
 }
 
 struct SitePuzzle: Decodable {
@@ -114,6 +143,11 @@ struct SitePuzzle: Decodable {
     let difficulty: Int
     let board_base64: String
     let solution_base64: String
+}
+
+struct FetchedPuzzle {
+    let puzzle: Puzzle
+    let stats: PuzzleStats?
 }
 
 // Enumerates killer-cage combinations: distinct digits 1...maxDigit of a given

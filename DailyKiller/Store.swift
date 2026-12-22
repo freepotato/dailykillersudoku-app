@@ -11,6 +11,18 @@ final class Store {
         try execute("PRAGMA journal_mode=WAL")
         try execute("CREATE TABLE IF NOT EXISTS puzzles (id INTEGER PRIMARY KEY, date TEXT NOT NULL, difficulty INTEGER NOT NULL, board BLOB NOT NULL, solution BLOB NOT NULL)")
         try execute("CREATE TABLE IF NOT EXISTS progress (id INTEGER PRIMARY KEY, data BLOB NOT NULL, completed INTEGER NOT NULL, updated INTEGER NOT NULL)")
+        try execute("CREATE TABLE IF NOT EXISTS site_stats (id INTEGER PRIMARY KEY, attempted INTEGER NOT NULL, solved INTEGER NOT NULL, no_hints INTEGER NOT NULL, updated INTEGER NOT NULL, avg_minutes INTEGER)")
+        try migrate()
+    }
+    // Lightweight additive migrations for pre-existing on-disk databases.
+    private func migrate() throws {
+        var columns = Set<String>()
+        try statement("PRAGMA table_info(site_stats)") { s in
+            while sqlite3_step(s) == SQLITE_ROW { columns.insert(string(s, 1)) }
+        }
+        if !columns.contains("avg_minutes") {
+            try execute("ALTER TABLE site_stats ADD COLUMN avg_minutes INTEGER")
+        }
     }
     deinit { sqlite3_close(db) }
     enum Failure: Error { case database }
@@ -53,19 +65,29 @@ final class Store {
             return Puzzle(id: id, date: string(s, 0), difficulty: Int(sqlite3_column_int(s, 1)), board: blob(s, 2), solution: blob(s, 3))
         }
     }
+    // Existence check that avoids pulling both board/solution BLOBs into memory.
+    func puzzleExists(_ id: Int) throws -> Bool {
+        try statement("SELECT 1 FROM puzzles WHERE id=? LIMIT 1") { s in
+            sqlite3_bind_int64(s, 1, Int64(id))
+            return sqlite3_step(s) == SQLITE_ROW
+        }
+    }
+    private func decodeProgress(_ data: Data, count: Int) -> Progress {
+        let bytes = Array(data)
+        guard bytes.count == 1 + 3*count else { return Progress(count: count) }
+        var p = Progress(count: count)
+        p.completed = bytes[0] != 0
+        for i in 0..<count {
+            p.values[i] = bytes[1+3*i]
+            p.notes[i] = UInt16(bytes[2+3*i]) | (UInt16(bytes[3+3*i]) << 8)
+        }
+        return p
+    }
     func progress(_ id: Int, count: Int) throws -> Progress {
         try statement("SELECT data FROM progress WHERE id=?") { s in
             sqlite3_bind_int64(s, 1, Int64(id))
             guard sqlite3_step(s) == SQLITE_ROW else { return Progress(count: count) }
-            let bytes = Array(blob(s, 0))
-            guard bytes.count == 1 + 3*count else { return Progress(count: count) }
-            var p = Progress(count: count)
-            p.completed = bytes[0] != 0
-            for i in 0..<count {
-                p.values[i] = bytes[1+3*i]
-                p.notes[i] = UInt16(bytes[2+3*i]) | (UInt16(bytes[3+3*i]) << 8)
-            }
-            return p
+            return decodeProgress(blob(s, 0), count: count)
         }
     }
     func save(_ p: Progress, id: Int) throws {
@@ -93,16 +115,128 @@ final class Store {
             _ = sqlite3_step(s); return Int(sqlite3_column_int64(s, 0))
         }
     }
+    func completedCount() throws -> Int {
+        try statement("SELECT COUNT(*) FROM progress WHERE completed=1") { s in
+            _ = sqlite3_step(s); return Int(sqlite3_column_int64(s, 0))
+        }
+    }
+    func saveStats(_ stats: PuzzleStats, id: Int) throws {
+        // Explicit column list: on migrated databases avg_minutes was appended
+        // AFTER updated by ALTER TABLE, so positional VALUES would swap them.
+        try statement("INSERT OR REPLACE INTO site_stats (id, attempted, solved, no_hints, avg_minutes, updated) VALUES (?,?,?,?,?,?)") { s in
+            sqlite3_bind_int64(s, 1, Int64(id))
+            sqlite3_bind_int64(s, 2, Int64(stats.attempted))
+            sqlite3_bind_int64(s, 3, Int64(stats.solved))
+            sqlite3_bind_int64(s, 4, Int64(stats.noHints))
+            if let avg = stats.averageMinutes {
+                sqlite3_bind_int64(s, 5, Int64(avg))
+            } else {
+                sqlite3_bind_null(s, 5)
+            }
+            sqlite3_bind_int64(s, 6, Int64(Date().timeIntervalSince1970 * 1000))
+            try done(s)
+        }
+    }
+    func stats(_ id: Int) throws -> PuzzleStats? {
+        try statement("SELECT attempted,solved,no_hints,avg_minutes FROM site_stats WHERE id=?") { s in
+            sqlite3_bind_int64(s, 1, Int64(id))
+            guard sqlite3_step(s) == SQLITE_ROW else { return nil }
+            let avg = sqlite3_column_type(s, 3) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(s, 3))
+            return PuzzleStats(attempted: Int(sqlite3_column_int64(s, 0)),
+                               solved: Int(sqlite3_column_int64(s, 1)),
+                               noHints: Int(sqlite3_column_int64(s, 2)),
+                               averageMinutes: avg)
+        }
+    }
+    private func readRow(_ s: OpaquePointer) -> PuzzleRow {
+        let id = Int(sqlite3_column_int64(s, 0))
+        let board = blob(s, 5)
+        let kind = board.first.map { Int($0 & 15) } ?? 0
+        var stats: PuzzleStats?
+        if sqlite3_column_type(s, 6) != SQLITE_NULL {
+            let avg = sqlite3_column_type(s, 9) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(s, 9))
+            stats = PuzzleStats(attempted: Int(sqlite3_column_int64(s, 6)),
+                                solved: Int(sqlite3_column_int64(s, 7)),
+                                noHints: Int(sqlite3_column_int64(s, 8)),
+                                averageMinutes: avg)
+        }
+        return PuzzleRow(id: id,
+                         date: string(s, 1),
+                         difficulty: Int(sqlite3_column_int(s, 2)),
+                         completed: sqlite3_column_int(s, 3) != 0,
+                         started: sqlite3_column_type(s, 4) != SQLITE_NULL,
+                         kind: kind,
+                         stats: stats)
+    }
+    // Only the first board byte (which packs kind in its low nibble) is needed
+    // for list rows; substr prevents loading every full board BLOB during scan.
+    private static let rowColumns = "p.id,p.date,p.difficulty,COALESCE(g.completed,0),g.id,substr(p.board,1,1),st.attempted,st.solved,st.no_hints,st.avg_minutes"
+    private static let rowJoins = "FROM puzzles p LEFT JOIN progress g ON p.id=g.id LEFT JOIN site_stats st ON st.id=p.id"
     func rows(search: String, offset: Int) throws -> [PuzzleRow] {
-        try statement("SELECT p.id,p.date,p.difficulty,COALESCE(g.completed,0),g.id FROM puzzles p LEFT JOIN progress g ON p.id=g.id WHERE (?='' OR CAST(p.id AS TEXT) LIKE ? OR p.date LIKE ?) ORDER BY p.id DESC LIMIT 100 OFFSET ?") { s in
+        try statement("SELECT \(Self.rowColumns) \(Self.rowJoins) WHERE (?='' OR CAST(p.id AS TEXT) LIKE ? OR p.date LIKE ?) ORDER BY p.id DESC LIMIT 100 OFFSET ?") { s in
             sqlite3_bind_text(s, 1, search, -1, transient)
             let pattern = "%" + search + "%"
             sqlite3_bind_text(s, 2, pattern, -1, transient); sqlite3_bind_text(s, 3, pattern, -1, transient)
             sqlite3_bind_int64(s, 4, Int64(offset))
             var rows: [PuzzleRow] = []
-            while sqlite3_step(s) == SQLITE_ROW {
-                rows.append(PuzzleRow(id: Int(sqlite3_column_int64(s, 0)), date: string(s, 1), difficulty: Int(sqlite3_column_int(s, 2)), completed: sqlite3_column_int(s, 3) != 0, started: sqlite3_column_type(s, 4) != SQLITE_NULL))
-            }
+            while sqlite3_step(s) == SQLITE_ROW { rows.append(readRow(s)) }
+            return rows
+        }
+    }
+    // Recent rows additionally carry the full puzzle and the saved progress
+    // blob so the home feed can render a read-only board snapshot.
+    private static let recentColumns =
+        "p.id,p.date,p.difficulty,COALESCE(g.completed,0),g.id,p.board,p.solution,g.data,st.attempted,st.solved,st.no_hints,st.avg_minutes"
+    private func readRecentRow(_ s: OpaquePointer) -> PuzzleRow {
+        let id = Int(sqlite3_column_int64(s, 0))
+        let date = string(s, 1)
+        let difficulty = Int(sqlite3_column_int(s, 2))
+        let board = blob(s, 5)
+        let solution = blob(s, 6)
+        // Defensive: a missing/truncated/corrupt board BLOB would make
+        // Puzzle.count trap on board[1]. Surface a lightweight row instead of
+        // crashing the whole home feed.
+        guard Puzzle.validate(board, solution) else {
+            return PuzzleRow(id: id,
+                             date: date,
+                             difficulty: difficulty,
+                             completed: sqlite3_column_int(s, 3) != 0,
+                             started: sqlite3_column_type(s, 4) != SQLITE_NULL,
+                             kind: board.first.map { Int($0 & 15) } ?? 0,
+                             stats: nil)
+        }
+        let puzzle = Puzzle(id: id,
+                            date: date,
+                            difficulty: difficulty,
+                            board: board,
+                            solution: solution)
+        let savedProgress = decodeProgress(blob(s, 7), count: puzzle.count)
+        var stats: PuzzleStats?
+        if sqlite3_column_type(s, 8) != SQLITE_NULL {
+            let avg = sqlite3_column_type(s, 11) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(s, 11))
+            stats = PuzzleStats(attempted: Int(sqlite3_column_int64(s, 8)),
+                                solved: Int(sqlite3_column_int64(s, 9)),
+                                noHints: Int(sqlite3_column_int64(s, 10)),
+                                averageMinutes: avg)
+        }
+        return PuzzleRow(id: id,
+                         date: date,
+                         difficulty: difficulty,
+                         completed: sqlite3_column_int(s, 3) != 0,
+                         started: sqlite3_column_type(s, 4) != SQLITE_NULL,
+                         kind: puzzle.kind,
+                         stats: stats,
+                         puzzle: puzzle,
+                         savedProgress: savedProgress)
+    }
+    // Every puzzle with a progress row, newest modification first. This is the
+    // home "Recent" feed; it grows unbounded and pages through `limit` chunks.
+    func recentRows(offset: Int, limit: Int) throws -> [PuzzleRow] {
+        try statement("SELECT \(Self.recentColumns) FROM progress g JOIN puzzles p ON p.id=g.id LEFT JOIN site_stats st ON st.id=p.id ORDER BY g.updated DESC LIMIT ? OFFSET ?") { s in
+            sqlite3_bind_int64(s, 1, Int64(limit))
+            sqlite3_bind_int64(s, 2, Int64(offset))
+            var rows: [PuzzleRow] = []
+            while sqlite3_step(s) == SQLITE_ROW { rows.append(readRecentRow(s)) }
             return rows
         }
     }

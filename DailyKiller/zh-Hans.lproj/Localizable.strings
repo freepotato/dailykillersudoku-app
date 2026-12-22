@@ -10,7 +10,25 @@
 "Puzzle number" = "题号";
 "Open" = "打开";
 "Search stored puzzles by number or date" = "按题号或日期搜索已存题目";
+"Search puzzles or enter a number" = "搜索谜题或输入题号";
 "%ld stored" = "已存 %ld 道";
+"%ld completed" = "已完成 %ld 道";
+"Finished on this device" = "本机完成的谜题";
+"Today's Puzzles" = "今日谜题";
+"Recent" = "最近";
+"No recent puzzles yet" = "还没有最近记录";
+"Puzzles you start or modify will appear here." = "开始或修改过的谜题会显示在这里。";
+"Today's puzzles could not be loaded." = "今日谜题加载失败。";
+"Retry" = "重试";
+"Back to top" = "回到顶部";
+"Open Puzzle %ld" = "打开谜题 %ld";
+"No puzzles match your search." = "没有匹配的谜题。";
+"Greater" = "Greater";
+"Attempted %ld times" = "总尝试 %ld 次";
+"Solved %ld times" = "完成 %ld 次";
+"Solved %ld times without using hints" = "不使用提示完成 %ld 次";
+"Estimated %ld min" = "预计 %ld 分钟";
+"Estimated solving time %ld minutes" = "预计解题时间 %ld 分钟";
 "Loading puzzle…" = "正在加载题目…";
 "Load more" = "加载更多";
 "Puzzle %ld" = "题目 %ld";
@@ -24,10 +42,13 @@
 "Check" = "检查";
 "Hint" = "提示";
 "Clear" = "清除";
+"Clear All" = "清除全部";
 "Notes" = "草稿";
 "Pause" = "暂停";
 "Resume" = "继续";
 "Paused" = "已暂停";
+"Completed" = "已完成";
+"In Progress" = "进行中";
 "Solved" = "已完成";
 "Combinations" = "可能的组合";
 "Comb" = "组合";
@@ -62,6 +83,7 @@
 "Downloading %ld / %ld" = "正在下载 %ld / %ld";
 "Download paused: %@" = "下载已暂停：%@";
 "Up to date · %ld stored" = "已是最新 · 已存 %ld 道";
+"Version %@" = "版本 %@";
 
 /* Errors */
 "Local storage: %@" = "本地存储：%@";

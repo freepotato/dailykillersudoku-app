@@ -4,11 +4,14 @@ import UIKit
 // Procedural rough-paper grain. Speckle tiles are cached and drawn on top of a
 // warm base color so the board and the app share the same paper feel.
 enum Paper {
-    private static var cache: [String: UIImage] = [:]
+    // NSCache is thread-safe and purges under memory pressure, unlike a plain
+    // Swift dictionary which is unsafe if Canvas rendering touches it off the
+    // main actor.
+    private static let cache = NSCache<NSString, UIImage>()
 
     static func grain(dark: Bool) -> UIImage {
         let key = dark ? "dark" : "light"
-        if let image = cache[key] { return image }
+        if let image = cache.object(forKey: key as NSString) { return image }
         let side = 160
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { renderer in
             let cg = renderer.cgContext
@@ -37,7 +40,7 @@ enum Paper {
                 path.stroke()
             }
         }
-        cache[key] = image
+        cache.setObject(image, forKey: key as NSString)
         return image
     }
 }
@@ -54,6 +57,8 @@ struct Palette {
     let sumInk: Color
     let selection: Color
     let match: Color
+    let errorFill: Color
+    let errorInk: Color
     let grid: Color
     let cage: Color
     let draft: Color
@@ -62,6 +67,23 @@ struct Palette {
 
     static func of(_ scheme: ColorScheme) -> Palette {
         scheme == .dark ? .dark : .light
+    }
+
+    // Opaque result of painting a translucent cell overlay (selection / error /
+    // match) over the board paper. The sum-label masking patch must fill with
+    // this single opaque color: filling paper then a translucent overlay leaves
+    // an antialiased dark seam along the patch's fractional edges.
+    func cellOverlayColor(_ overlay: Color) -> Color {
+        let base = UIColor(boardPaper)
+        let top = UIColor(overlay)
+        var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
+        var tr: CGFloat = 0, tg: CGFloat = 0, tb: CGFloat = 0, ta: CGFloat = 0
+        base.getRed(&br, green: &bg, blue: &bb, alpha: &ba)
+        top.getRed(&tr, green: &tg, blue: &tb, alpha: &ta)
+        let a = ta
+        return Color(red: Double(tr * a + br * (1 - a)),
+                     green: Double(tg * a + bg * (1 - a)),
+                     blue: Double(tb * a + bb * (1 - a)))
     }
 
     static let light = Palette(
@@ -75,6 +97,8 @@ struct Palette {
         sumInk: .black,
         selection: Color(red: 0.831, green: 0.416, blue: 0.831).opacity(0.72),
         match: Color(red: 0.941, green: 0.471, blue: 0.941).opacity(0.16),
+        errorFill: Color(red: 0.90, green: 0.20, blue: 0.20).opacity(0.18),
+        errorInk: Color(red: 0.82, green: 0.16, blue: 0.16),
         grid: Color(white: 0.05),
         cage: Color(white: 0.08),
         draft: Color(red: 0.212, green: 0.212, blue: 0.525),
@@ -93,6 +117,8 @@ struct Palette {
         sumInk: .white,
         selection: Color(red: 0.627, green: 0.0, blue: 0.627).opacity(0.85),
         match: Color(red: 0.627, green: 0.0, blue: 0.627).opacity(0.28),
+        errorFill: Color(red: 1.0, green: 0.28, blue: 0.28).opacity(0.30),
+        errorInk: Color(red: 1.0, green: 0.48, blue: 0.48),
         grid: Color(white: 0.87),
         cage: Color(white: 0.93),
         draft: Color(red: 0.933, green: 0.933, blue: 1.0),
@@ -105,6 +131,7 @@ struct SudokuBoard: View {
     let puzzle: Puzzle
     let progress: Progress
     let selected: Set<Int>
+    var wrongCells: Set<Int> = []
     let palette: Palette
     let select: (Int, Bool) -> Void
     @State private var dragging = false
@@ -179,9 +206,21 @@ struct SudokuBoard: View {
             let r = cellRect(i)
             if selected.contains(i) {
                 ctx.fill(Path(r), with: .color(palette.selection))
+            } else if wrongCells.contains(i) {
+                ctx.fill(Path(r), with: .color(palette.errorFill))
             } else if selectedValue != 0 && value(i) == selectedValue {
                 ctx.fill(Path(r), with: .color(palette.match))
             }
+        }
+
+        // A cage sum's masking patch sits on its cage's first cell. Return the
+        // same overlay as that cell's fill so the patch never shows as a
+        // foreign square on a selected / flagged / matching cell.
+        func labelOverlay(_ i: Int) -> Color? {
+            if selected.contains(i) { return palette.selection }
+            if wrongCells.contains(i) { return palette.errorFill }
+            if selectedValue != 0 && value(i) == selectedValue { return palette.match }
+            return nil
         }
 
         // MARK: Grid: thin inner lines, heavier box lines, heaviest outer frame
@@ -225,10 +264,10 @@ struct SudokuBoard: View {
                 first[puzzle.cage(i)] = i
             }
 
-            // Measure each cage's sum label so the top dash can leave a clean gap.
-            var labelWidth: [Int: CGFloat] = [:]
+            // Measure each cage's sum label so its masking patch can wrap it.
+            var labelSize: [Int: CGSize] = [:]
             var labelText: [Int: Text] = [:]
-            for (cage, firstIndex) in first {
+            for cage in first.keys {
                 let title: String
                 let font: Font
                 if puzzle.kind == 2 {
@@ -240,8 +279,7 @@ struct SudokuBoard: View {
                 }
                 let text = Text(title).font(font).foregroundColor(palette.sumInk)
                 labelText[cage] = text
-                labelWidth[cage] = ctx.resolve(text).measure(in: CGSize(width: w * 2, height: sumSize * 1.4)).width
-                _ = firstIndex
+                labelSize[cage] = ctx.resolve(text).measure(in: CGSize(width: w * 3, height: sumSize * 2))
             }
 
             var hEdges: [Int: [HKey: [Range<Int>]]] = [:]
@@ -283,21 +321,15 @@ struct SudokuBoard: View {
                            style: StrokeStyle(lineWidth: cageW, lineCap: .butt, lineJoin: .miter, dash: dash))
             }
 
+            // Dashed perimeters stay continuous; the sum labels mask the lines
+            // afterwards with square board-paper patches.
             for cage in first.keys {
-                let firstIndex = first[cage]!
-                let sumRow = firstIndex / n, sumCol = firstIndex % n
-                let gapEnd = CGFloat(sumCol) * w + margin + w * 0.018 + (labelWidth[cage] ?? 0) + w * 0.06
-
                 for (key, intervals) in hEdges[cage] ?? [:] {
                     for range in merge(intervals) {
                         let onOuterEdge = (key.y == 0 && key.sign == 1) || (key.y == n && key.sign == -1)
                         let y = CGFloat(key.y) * w + CGFloat(key.sign) * (onOuterEdge ? outerInset : margin)
-                        var x0 = CGFloat(range.lowerBound) * w + (range.lowerBound == 0 ? outerInset : margin)
+                        let x0 = CGFloat(range.lowerBound) * w + (range.lowerBound == 0 ? outerInset : margin)
                         let x1 = CGFloat(range.upperBound) * w - (range.upperBound == n ? outerInset : margin)
-                        // Carve the gap for the cage sum at the start of its top run.
-                        if key.y == sumRow && key.sign == 1 && range.lowerBound == sumCol {
-                            x0 = max(x0, gapEnd)
-                        }
                         guard x1 > x0 + cageW else { continue }
                         dashLine { p in p.move(to: CGPoint(x: x0, y: y)); p.addLine(to: CGPoint(x: x1, y: y)) }
                     }
@@ -306,24 +338,52 @@ struct SudokuBoard: View {
                     for range in merge(intervals) {
                         let onOuterEdge = (key.x == 0 && key.sign == 1) || (key.x == n && key.sign == -1)
                         let x = CGFloat(key.x) * w + CGFloat(key.sign) * (onOuterEdge ? outerInset : margin)
-                        var y0 = CGFloat(range.lowerBound) * w + (range.lowerBound == 0 ? outerInset : margin)
+                        let y0 = CGFloat(range.lowerBound) * w + (range.lowerBound == 0 ? outerInset : margin)
                         let y1 = CGFloat(range.upperBound) * w - (range.upperBound == n ? outerInset : margin)
-                        // The left edge opens up under the sum so the corner reads clean.
-                        if key.x == sumCol && key.sign == 1 && range.lowerBound == sumRow {
-                            y0 = max(y0, CGFloat(sumRow) * w + w * 0.335)
-                        }
                         guard y1 > y0 + cageW else { continue }
                         dashLine { p in p.move(to: CGPoint(x: x, y: y0)); p.addLine(to: CGPoint(x: x, y: y1)) }
                     }
                 }
+            }
 
-                if let text = labelText[cage] {
-                    // Vertically centered on the glyphs themselves, so the label sits
-                    // level with the top dash line instead of hanging below it.
-                    let origin = CGPoint(x: CGFloat(sumCol) * w + margin + w * 0.018,
-                                         y: CGFloat(sumRow) * w + w * 0.218)
-                    ctx.draw(text, at: origin, anchor: .leading)
+            // Sum labels on near-square patches painted over the corner dashes.
+            for cage in first.keys {
+                guard let text = labelText[cage], let firstIndex = first[cage] else { continue }
+                let sumRow = firstIndex / n, sumCol = firstIndex % n
+                let cellX = CGFloat(sumCol) * w, cellY = CGFloat(sumRow) * w
+                let measured = labelSize[cage] ?? CGSize(width: w * 0.3, height: sumSize)
+
+                // Slight up-left nudge from the legacy leading-anchor position.
+                var labelX = cellX + margin + w * 0.006
+                let labelY = cellY + w * 0.208
+
+                let padL = w * 0.040, padR = w * 0.034
+                let padT = w * 0.016, padB = w * 0.016
+                let topDashY = cellY + (sumRow == 0 ? outerInset : margin)
+                let patchH = measured.height + padT + padB
+                var patch = CGRect(x: labelX - padL,
+                                   y: min(labelY - measured.height / 2 - padT, topDashY - cageW * 0.6),
+                                   width: max(measured.width + padL + padR, patchH),
+                                   height: patchH)
+                if sumRow == 0 {
+                    // Never paint over the thick outer frame.
+                    patch.origin.y = max(patch.minY, outerW + w * 0.012)
                 }
+                if sumCol == 0 {
+                    // Keep the patch and its glyphs at a clear distance from the left frame.
+                    patch.origin.x = max(patch.minX, outerW + w * 0.014)
+                    labelX = patch.minX + padL
+                }
+
+                // Mask the corner dash with one opaque fill. For a cell state
+                // overlay, use its pre-composited opaque color so the patch
+                // blends seamlessly into the owning cell.
+                if let overlay = labelOverlay(firstIndex) {
+                    ctx.fill(Path(patch), with: .color(palette.cellOverlayColor(overlay)))
+                } else {
+                    ctx.fill(Path(patch), with: .color(palette.boardPaper))
+                }
+                ctx.draw(text, at: CGPoint(x: labelX, y: labelY), anchor: .leading)
             }
         }
 
@@ -360,7 +420,9 @@ struct SudokuBoard: View {
                     drawText(Text(String(v)).font(.system(size: w * 0.58, weight: .bold)).foregroundColor(palette.sumInk),
                              at: CGPoint(x: r.midX, y: r.midY + w * 0.02))
                 } else {
-                    drawText(Text(String(v)).font(.custom("Delius", size: w * 0.60)).foregroundColor(palette.valueInk),
+                    let wrong = wrongCells.contains(i)
+                    drawText(Text(String(v)).font(.custom("Delius", size: w * 0.60))
+                        .foregroundColor(wrong ? palette.errorInk : palette.valueInk),
                              at: CGPoint(x: r.midX, y: r.midY + w * 0.03))
                 }
             } else {

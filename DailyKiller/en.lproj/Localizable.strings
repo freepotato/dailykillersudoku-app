@@ -10,7 +10,25 @@
 "Puzzle number" = "Puzzle number";
 "Open" = "Open";
 "Search stored puzzles by number or date" = "Search stored puzzles by number or date";
+"Search puzzles or enter a number" = "Search puzzles or enter a number";
 "%ld stored" = "%ld stored";
+"%ld completed" = "%ld completed";
+"Finished on this device" = "Finished on this device";
+"Today's Puzzles" = "Today's Puzzles";
+"Recent" = "Recent";
+"No recent puzzles yet" = "No recent puzzles yet";
+"Puzzles you start or modify will appear here." = "Puzzles you start or modify will appear here.";
+"Today's puzzles could not be loaded." = "Today's puzzles could not be loaded.";
+"Retry" = "Retry";
+"Back to top" = "Back to top";
+"Open Puzzle %ld" = "Open Puzzle %ld";
+"No puzzles match your search." = "No puzzles match your search.";
+"Greater" = "Greater";
+"Attempted %ld times" = "Attempted %ld times";
+"Solved %ld times" = "Solved %ld times";
+"Solved %ld times without using hints" = "Solved %ld times without using hints";
+"Estimated %ld min" = "Est. %ld min";
+"Estimated solving time %ld minutes" = "Estimated solving time %ld minutes";
 "Loading puzzle…" = "Loading puzzle…";
 "Load more" = "Load more";
 "Puzzle %ld" = "Puzzle %ld";
@@ -24,10 +42,13 @@
 "Check" = "Check";
 "Hint" = "Hint";
 "Clear" = "Clear";
+"Clear All" = "Clear All";
 "Notes" = "Notes";
 "Pause" = "Pause";
 "Resume" = "Resume";
 "Paused" = "Paused";
+"Completed" = "Completed";
+"In Progress" = "In Progress";
 "Solved" = "Solved";
 "Combinations" = "Combinations";
 "Comb" = "Comb";
@@ -62,6 +83,7 @@
 "Downloading %ld / %ld" = "Downloading %ld / %ld";
 "Download paused: %@" = "Download paused: %@";
 "Up to date · %ld stored" = "Up to date · %ld stored";
+"Version %@" = "Version %@";
 
 /* Errors */
 "Local storage: %@" = "Local storage: %@";

@@ -19,8 +19,20 @@ enum Loc {
         return languages.contains(where: { $0.hasPrefix("zh") }) ? chinese : english
     }
 
+    // Resolving the lproj bundle on every lookup costs a path search plus a
+    // Bundle allocation; cache it per selected language code and rebuild only
+    // when the runtime language changes.
+    private static var cachedCode: String?
+    private static var cachedBundle: Bundle?
+
     private static var bundle: Bundle {
-        Bundle.main.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main
+        let selected = code
+        if cachedCode != selected {
+            cachedCode = selected
+            cachedBundle = Bundle.main.path(forResource: selected, ofType: "lproj")
+                .flatMap(Bundle.init(path:)) ?? .main
+        }
+        return cachedBundle ?? .main
     }
 
     static func string(_ key: String) -> String {

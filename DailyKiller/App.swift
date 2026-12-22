@@ -1,5 +1,35 @@
 import SwiftUI
 import CoreText
+import UIKit
+
+// Tactile press feedback for home/feed cards: a slight shrink + dim that makes
+// the whole card feel like one pressable surface.
+struct CardPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.982 : 1)
+            .opacity(configuration.isPressed ? 0.9 : 1)
+            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
+// Dim style for dense dock rows and small text buttons.
+struct DockPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.5 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+// Number-pad keys light up with a transient fill under their label.
+struct PadKeyPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.12 : 0))
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
 
 @main
 struct DailyKillerApp: App {
@@ -31,7 +61,13 @@ struct RootView: View {
                     PuzzleScreen(lib: lib, id: id)
                 }
         }
-        .task { lib.start() }
+        .task {
+            lib.start()
+            // Cold-launch restore: start() has synchronously opened the store
+            // and resolved the unfinished puzzle, so push it once. This task
+            // lives for the RootView lifetime and never re-runs on navigation.
+            if path.isEmpty, let resumeID = lib.launchResumeID { path = [resumeID] }
+        }
         .preferredColorScheme(lib.preferredScheme)
         .sheet(isPresented: $lib.settings) { SettingsView(lib: lib) }
         .alert("Daily Killer Sudoku",
@@ -50,78 +86,52 @@ struct HomeView: View {
     @ObservedObject var lib: Library
     @Binding var path: [Int]
     @Environment(\.colorScheme) private var systemScheme
-    @State private var number = ""
-    @FocusState private var inputFocused: Bool
+    @FocusState private var searchFocused: Bool
+    @State private var showBackToTop = false
 
     private var palette: Palette { Palette.of(lib.preferredScheme ?? systemScheme) }
+    private var trimmedQuery: String { lib.search.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                TextField(Loc.string("Puzzle number"), text: $number)
-                    .keyboardType(.numberPad)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($inputFocused)
-                Button(Loc.string("Open")) {
-                    if let id = Int(number), id > 0 {
-                        inputFocused = false
-                        number = ""
-                        path.append(id)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    Color.clear.frame(height: 0).id("homeTop")
+
+                    if !trimmedQuery.isEmpty {
+                        searchContent
+                    } else {
+                        completedCard
+                        todayHeader
+                        todayCards
+                        recentHeader
+                        recentContent
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(palette.accent)
-                .disabled(Int(number) ?? 0 <= 0)
-            }
-            .padding(.horizontal)
-
-            TextField(Loc.string("Search stored puzzles by number or date"), text: $lib.search)
-                .textFieldStyle(.roundedBorder)
-                .padding(.horizontal)
-                .onChange(of: lib.search) { _ in lib.refreshRows() }
-
-            HStack {
-                Text(Loc.format("%ld stored", lib.total))
-                Spacer()
-                Text(lib.status).lineLimit(2).multilineTextAlignment(.trailing)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal)
-
-            if lib.loading {
-                ProgressView(Loc.string("Loading puzzle…")).padding(.vertical, 4)
-            }
-
-            List {
-                ForEach(lib.rows) { row in
-                    NavigationLink(value: row.id) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(Loc.format("Puzzle %ld", row.id)).font(.headline)
-                                Text(Loc.format("%@ · Difficulty %ld/10", row.date, row.difficulty))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if row.completed {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                            } else if row.started {
-                                Image(systemName: "pencil.circle").foregroundStyle(.secondary)
-                            }
-                        }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 16)
+                // The content stack's global top slides up as the list scrolls;
+                // reveal the back-to-top button once the first cards pass under
+                // the navigation bar (resting minY is ~168 on a big-title bar).
+                .onGeometryChange(for: CGFloat.self) { geo in
+                    geo.frame(in: .global).minY
+                } action: { minY in
+                    let shouldShow = minY < -80
+                    if shouldShow != showBackToTop {
+                        withAnimation(.easeInOut(duration: 0.2)) { showBackToTop = shouldShow }
                     }
                 }
-                if lib.rows.count >= 100 {
-                    Button(Loc.string("Load more")) { lib.more() }
-                }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await lib.loadToday() }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomBar(scrollProxy: proxy)
+            }
         }
-        .padding(.top, 8)
         .background(palette.paper.ignoresSafeArea())
         .navigationTitle("Daily Killer")
+        .task { await lib.activateHome() }
         .toolbar {
             ToolbarItem(placement: lib.settingsOnLeft ? .topBarLeading : .topBarTrailing) {
                 Button { lib.settings = true } label: {
@@ -131,8 +141,553 @@ struct HomeView: View {
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button(Loc.string("Done")) { inputFocused = false }
+                Button(Loc.string("Done")) { searchFocused = false }
             }
+        }
+    }
+
+    // MARK: completed counter
+
+    private var completedCard: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle().fill(Color.green.opacity(0.15)).frame(width: 48, height: 48)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 23, weight: .heavy))
+                    .foregroundStyle(.green)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Loc.format("%ld completed", lib.completedCount))
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundStyle(palette.ink)
+                Text(Loc.string("Finished on this device"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
+    // MARK: today
+
+    private var todayHeader: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(Loc.string("Today's Puzzles"))
+                .font(.system(size: 21, weight: .heavy, design: .rounded))
+                .foregroundStyle(palette.ink)
+            Spacer(minLength: 0)
+            if let date = lib.today?.date {
+                Text(date).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    @ViewBuilder private var todayCards: some View {
+        if lib.todayLoading && lib.today == nil {
+            HStack {
+                Spacer(); ProgressView(); Spacer()
+            }
+            .padding(.vertical, 20)
+        } else if let feed = lib.today {
+            ForEach(feed.puzzles) { day in
+                let local = lib.recent.first { $0.id == day.id }
+                PuzzleCard(palette: palette,
+                           id: day.id,
+                           date: day.date,
+                           difficulty: day.difficulty,
+                           kind: day.kind,
+                           completed: local?.completed ?? false,
+                           started: local?.started ?? false,
+                           paused: UserDefaults.standard.bool(forKey: "paused.\(day.id)"),
+                           stats: day.stats)
+            }
+        } else if lib.todayFailed {
+            HStack(spacing: 8) {
+                Text(Loc.string("Today's puzzles could not be loaded."))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Button(Loc.string("Retry")) { Task { await lib.loadToday() } }
+                    .font(.system(size: 12, weight: .bold))
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    // MARK: recent
+
+    private var recentHeader: some View {
+        Text(Loc.string("Recent"))
+            .font(.system(size: 21, weight: .heavy, design: .rounded))
+            .foregroundStyle(palette.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 10)
+    }
+
+    @ViewBuilder private var recentContent: some View {
+        if lib.recent.isEmpty {
+            VStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(palette.accent.opacity(0.10))
+                        .frame(width: 52, height: 52)
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                }
+                Text(Loc.string("No recent puzzles yet"))
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(palette.ink)
+                Text(Loc.string("Puzzles you start or modify will appear here."))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 28)
+            .background(cardBackground)
+        } else {
+            ForEach(lib.recent) { row in
+                RecentPreviewCard(palette: palette,
+                                  row: row,
+                                  paused: UserDefaults.standard.bool(forKey: "paused.\(row.id)"))
+            }
+            if lib.loadingRecent {
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 10)
+            }
+            if lib.recentHasMore {
+                Button(Loc.string("Load more")) { lib.loadMoreRecent() }
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                // Re-keyed sentinel re-fires when a page appends, so the list
+                // keeps loading while the bottom stays reachable.
+                Color.clear
+                    .frame(height: 1)
+                    .id("recent-sentinel-\(lib.recent.count)")
+                    .onAppear { lib.loadMoreRecent() }
+            }
+        }
+    }
+
+    // MARK: search
+
+    @ViewBuilder private var searchContent: some View {
+        if let directID = Int(trimmedQuery), directID > 0 {
+            NavigationLink(value: directID) {
+                HStack(spacing: 12) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(palette.accent.opacity(0.12)))
+                    Text(Loc.format("Open Puzzle %ld", directID))
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(palette.ink)
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(cardBackground)
+            }
+            .buttonStyle(.plain)
+        }
+
+        if lib.rows.isEmpty {
+            Text(Loc.string("No puzzles match your search."))
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 28)
+        } else {
+            ForEach(lib.rows) { row in
+                PuzzleCard(palette: palette,
+                           id: row.id,
+                           date: row.date,
+                           difficulty: row.difficulty,
+                           kind: row.kind,
+                           completed: row.completed,
+                           started: row.started,
+                           paused: UserDefaults.standard.bool(forKey: "paused.\(row.id)"),
+                           stats: row.stats)
+            }
+            if lib.rows.count >= 100 {
+                Button(Loc.string("Load more")) { lib.more() }
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+            }
+        }
+    }
+
+    // MARK: bottom search bar + back to top
+
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(palette.surface)
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(palette.ink.opacity(0.07), lineWidth: 1)
+            }
+    }
+
+    private func bottomBar(scrollProxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.secondary)
+            TextField(Loc.string("Search puzzles or enter a number"), text: $lib.search)
+                .font(.system(size: 16))
+                .keyboardType(.numbersAndPunctuation)
+                .submitLabel(.search)
+                .focused($searchFocused)
+                .onChange(of: lib.search) { lib.scheduleSearchRefresh() }
+            if !lib.search.isEmpty {
+                Button {
+                    lib.clearSearch()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityLabel(Loc.string("Clear"))
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 46)
+        .background(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(palette.surface)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .stroke(palette.ink.opacity(0.10), lineWidth: 1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+        .background(palette.paper.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .topTrailing) {
+            Button {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    scrollProxy.scrollTo("homeTop", anchor: .top)
+                }
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 18, weight: .heavy))
+                    .foregroundStyle(palette.accent)
+                    .frame(width: 46, height: 46)
+                    .background(Circle().fill(palette.surface))
+                    .shadow(color: .black.opacity(0.20), radius: 10, y: 3)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Loc.string("Back to top"))
+            .padding(.trailing, 18)
+            .offset(y: -58)
+            .opacity(showBackToTop ? 1 : 0)
+            .allowsHitTesting(showBackToTop)
+            .animation(.easeInOut(duration: 0.2), value: showBackToTop)
+        }
+    }
+}
+
+// MARK: - Puzzle card (home feed entry button with website stats)
+
+struct PuzzleCard: View {
+    let palette: Palette
+    let id: Int
+    let date: String
+    let difficulty: Int
+    var kind: Int = 1
+    var completed: Bool = false
+    var started: Bool = false
+    var paused: Bool = false
+    var stats: PuzzleStats?
+
+    var body: some View {
+        NavigationLink(value: id) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(Loc.format("Puzzle %ld", id))
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+                    if kind == 2 {
+                        HStack(spacing: 3) {
+                            Image(systemName: "greaterthan")
+                                .font(.system(size: 9, weight: .black))
+                            Text(Loc.string("Greater"))
+                                .font(.system(size: 10, weight: .heavy))
+                                .tracking(0.3)
+                        }
+                        .foregroundStyle(.purple)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.purple.opacity(0.15)))
+                    }
+                    Spacer(minLength: 0)
+                    statusIcon
+                }
+
+                Text(Loc.format("%@ · Difficulty %ld/10", date, difficulty))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                if let stats {
+                    HStack(spacing: 10) {
+                        statItem("dot.circle",
+                                 value: stats.attempted,
+                                 label: Loc.format("Attempted %ld times", stats.attempted),
+                                 tint: .secondary)
+                        statItem("checkmark.circle.fill",
+                                 value: stats.solved,
+                                 label: Loc.format("Solved %ld times", stats.solved),
+                                 tint: .green)
+                        statItem("star.fill",
+                                 value: stats.noHints,
+                                 label: Loc.format("Solved %ld times without using hints", stats.noHints),
+                                 tint: Color(red: 0.95, green: 0.75, blue: 0.20))
+                        if let minutes = stats.averageMinutes {
+                            timeItem(minutes)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(palette.surface)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(palette.ink.opacity(0.07), lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(CardPressStyle())
+    }
+
+    @ViewBuilder private var statusIcon: some View {
+        if completed {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(.green)
+                .accessibilityLabel(Loc.string("Completed"))
+        } else if paused {
+            Image(systemName: "pause.circle.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(.orange)
+                .accessibilityLabel(Loc.string("Paused"))
+        } else if started {
+            Image(systemName: "pencil.circle.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(palette.accent.opacity(0.75))
+        }
+    }
+
+    private func statItem(_ icon: String, value: Int, label: String, tint: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(tint)
+            Text(value.formatted())
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(palette.ink.opacity(0.78))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .accessibilityLabel(label)
+    }
+
+    // Website average solving time, shown as a compact "48 min" pill-less item
+    // matching the other stat row entries.
+    private func timeItem(_ minutes: Int) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "clock")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.secondary)
+            Text(Loc.format("Estimated %ld min", minutes))
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(palette.ink.opacity(0.78))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .accessibilityLabel(Loc.format("Estimated solving time %ld minutes", minutes))
+    }
+}
+
+// MARK: - Recent preview card (read-only board snapshot)
+
+// Home "Recent" entry: a large non-interactive rendering of the board exactly
+// as it looked at the last saved modification. The whole card is a link to the
+// puzzle screen; the board itself never accepts touches.
+struct RecentPreviewCard: View {
+    let palette: Palette
+    let row: PuzzleRow
+    let paused: Bool
+
+    private let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    private let boardShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+    var body: some View {
+        NavigationLink(value: row.id) {
+            VStack(alignment: .leading, spacing: 9) {
+                header
+                metadata
+                boardPreview
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(cardShape.fill(palette.surface))
+            .overlay { cardShape.stroke(palette.ink.opacity(0.07), lineWidth: 1) }
+            .contentShape(cardShape)
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(CardPressStyle())
+    }
+
+    // Title (+ GT badge) on the left; difficulty, attempts and solves on the
+    // right. The no-hint star is intentionally absent from the Recent feed.
+    private var header: some View {
+        HStack(alignment: .center, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(Loc.format("Puzzle %ld", row.id))
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .foregroundStyle(palette.ink)
+                    .lineLimit(1)
+                if row.kind == 2 { gtBadge }
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                difficultyBadge
+                if let stats = row.stats {
+                    stat(icon: "dot.circle",
+                         value: stats.attempted,
+                         tint: .secondary,
+                         label: Loc.format("Attempted %ld times", stats.attempted))
+                    stat(icon: "checkmark.circle.fill",
+                         value: stats.solved,
+                         tint: .green,
+                         label: Loc.format("Solved %ld times", stats.solved))
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+        }
+    }
+
+    private var gtBadge: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "greaterthan")
+                .font(.system(size: 9, weight: .black))
+            Text(Loc.string("Greater"))
+                .font(.system(size: 10, weight: .heavy))
+                .tracking(0.3)
+        }
+        .foregroundStyle(.purple)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color.purple.opacity(0.15)))
+        .lineLimit(1)
+    }
+
+    private var difficultyBadge: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "gauge")
+                .font(.system(size: 9, weight: .heavy))
+            Text(Loc.format("Difficulty %ld/10", row.difficulty))
+                .font(.system(size: 10, weight: .heavy))
+                .tracking(0.2)
+        }
+        .foregroundStyle(palette.accent)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(palette.accent.opacity(0.12)))
+        .lineLimit(1)
+        .minimumScaleFactor(0.65)
+    }
+
+    private func stat(icon: String, value: Int, tint: Color, label: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(tint)
+            Text(value.formatted())
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(palette.ink.opacity(0.78))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .accessibilityLabel(label)
+    }
+
+    // Date and progress state live on a quiet second line, keeping the
+    // trailing corner free for difficulty + the two website stats.
+    private var metadata: some View {
+        HStack(spacing: 7) {
+            Text(row.date)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            statusChip
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder private var statusChip: some View {
+        if row.completed {
+            Label(Loc.string("Completed"), systemImage: "checkmark.circle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.green)
+                .lineLimit(1)
+        } else if paused {
+            Label(Loc.string("Paused"), systemImage: "pause.circle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.orange)
+                .lineLimit(1)
+        } else if row.started {
+            Label(Loc.string("In Progress"), systemImage: "pencil.circle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(palette.accent.opacity(0.8))
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private var boardPreview: some View {
+        if let puzzle = row.puzzle, let progress = row.savedProgress {
+            SudokuBoard(puzzle: puzzle,
+                        progress: progress,
+                        selected: [],
+                        palette: palette,
+                        select: { _, _ in })
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .clipShape(boardShape)
+                .overlay { boardShape.stroke(palette.ink.opacity(0.10), lineWidth: 1) }
+                // Display only: every tap belongs to the enclosing card link.
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else {
+            boardShape
+                .fill(palette.boardPaper)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    Image(systemName: "square.grid.3x3")
+                        .font(.system(size: 40, weight: .regular))
+                        .foregroundStyle(palette.ink.opacity(0.25))
+                }
         }
     }
 }
@@ -144,9 +699,22 @@ enum DockTab {
     case menu
 }
 
+// Clock label with its own ObservableObject: timer ticks re-render only this
+// small text instead of the entire PuzzleScreen.
+struct TimerText: View {
+    @ObservedObject var clock: PuzzleClock
+
+    var body: some View {
+        Text(clock.text)
+            .font(.system(size: 15, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+    }
+}
+
 struct PuzzleScreen: View {
     @ObservedObject var lib: Library
     @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.scenePhase) private var scenePhase
     let id: Int
     @State private var confirmReset = false
     @State private var confirmHint = false
@@ -173,9 +741,19 @@ struct PuzzleScreen: View {
             ToolbarItem(placement: .topBarTrailing) { timerControl }
         }
         .task { await lib.open(id) }
-        // Returning via the native back button or the left-edge swipe gesture
-        // stops the timer and unloads the puzzle.
-        .onDisappear { lib.home() }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        // Leaving via the native back button or the left-edge swipe restores
+        // the idle timer. Library only tears down the session when this screen
+        // owns the current puzzle; a stale in-flight load is just invalidated
+        // so it cannot tear down a newer puzzle opened afterwards.
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            lib.screenDisappeared(id: id)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Persist the clock when the app backgrounds or is interrupted.
+            if phase != .active { lib.persistElapsed() }
+        }
         .confirmationDialog(Loc.string("Clear this puzzle's progress?"),
                            isPresented: $confirmReset, titleVisibility: .visible) {
             Button(Loc.string("Start again"), role: .destructive) { lib.reset() }
@@ -199,6 +777,7 @@ struct PuzzleScreen: View {
                     SudokuBoard(puzzle: puzzle,
                                 progress: lib.progress,
                                 selected: lib.selected,
+                                wrongCells: lib.wrongCells,
                                 palette: palette) { i, extend in
                         lib.select(i, extending: extend)
                     }
@@ -209,7 +788,9 @@ struct PuzzleScreen: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .allowsHitTesting(!lib.timerPaused)
+                // The solved board is display-only; pause blocks the board too
+                // (the dock exposes Resume, and Menu still offers Start again).
+                .allowsHitTesting(!lib.timerPaused && !lib.progress.completed)
 
                 InputDock(lib: lib,
                           puzzle: puzzle,
@@ -228,17 +809,20 @@ struct PuzzleScreen: View {
             if lib.progress.completed {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             }
-            Text(lib.timeText)
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-            Button {
-                lib.togglePause()
-            } label: {
-                Image(systemName: lib.timerPaused ? "play.fill" : "pause.fill")
-                    .font(.system(size: 15, weight: .semibold))
+            // Observes the isolated PuzzleClock so per-second ticks only
+            // refresh this label, not the board canvas / whole screen.
+            TimerText(clock: lib.clock)
+            // The solved state already shows the green check; the pause
+            // control is only meaningful while the puzzle is in progress.
+            if !lib.progress.completed {
+                Button {
+                    lib.togglePause()
+                } label: {
+                    Image(systemName: lib.timerPaused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .accessibilityLabel(lib.timerPaused ? Loc.string("Resume") : Loc.string("Pause"))
             }
-            .disabled(lib.progress.completed)
-            .accessibilityLabel(lib.timerPaused ? Loc.string("Resume") : Loc.string("Pause"))
         }
         .foregroundStyle(palette.accent)
     }
@@ -345,7 +929,7 @@ struct InputDock: View {
             .frame(width: width, height: height)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DockPressStyle())
         .foregroundStyle(tab == value ? Color.white : railInk)
         .overlay(alignment: .bottom) { Rectangle().fill(divider).frame(height: 1) }
     }
@@ -434,12 +1018,15 @@ struct InputDock: View {
         ScrollView {
             VStack(spacing: 0) {
                 menuRow("questionmark.circle", Loc.string("How am I doing?")) { lib.check() }
-                menuRow("arrow.uturn.backward", Loc.string("Undo")) { lib.undo() }
-                menuRow("eraser", Loc.string("Clear")) { lib.clearSelected() }
+                // Undo lives in the pad's tool header; the menu keeps only the
+                // bulk erase that the per-cell Clear key cannot perform.
+                menuRow("eraser", Loc.string("Clear All")) { lib.clearAll() }
                 menuRow("lightbulb", Loc.string("Hint")) { onHint() }
-                menuRow("arrow.counterclockwise", Loc.string("Start again")) { onReset() }
+                // Reset stays reachable on a completed board: otherwise the
+                // disabled entry pad would lock players out of replaying.
+                menuRow("arrow.counterclockwise", Loc.string("Start again"), alwaysEnabled: true) { onReset() }
                 if puzzle.kind == 2 {
-                    menuRow("arrow.left.and.right", Loc.string("Cage relationships")) {
+                    menuRow("arrow.left.and.right", Loc.string("Cage relationships"), alwaysEnabled: true) {
                         showRelations.toggle()
                     }
                     if showRelations {
@@ -466,8 +1053,9 @@ struct InputDock: View {
         }
     }
 
-    private func menuRow(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func menuRow(_ icon: String, _ title: String, alwaysEnabled: Bool = false, action: @escaping () -> Void) -> some View {
+        let rowEnabled = enabled || alwaysEnabled
+        return Button(action: action) {
             HStack(spacing: 9) {
                 Image(systemName: icon)
                     .font(.system(size: 14, weight: .medium))
@@ -483,9 +1071,9 @@ struct InputDock: View {
             .frame(height: 42)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.45)
+        .buttonStyle(DockPressStyle())
+        .disabled(!rowEnabled)
+        .opacity(rowEnabled ? 1 : 0.45)
         .overlay(alignment: .bottom) { Rectangle().fill(divider).frame(height: 1) }
     }
 
@@ -529,7 +1117,7 @@ struct InputDock: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DockPressStyle())
         .disabled(!enabled)
         .overlay(alignment: .trailing) { Rectangle().fill(divider).frame(width: 1) }
     }
@@ -567,7 +1155,7 @@ struct InputDock: View {
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PadKeyPressStyle())
         .disabled(!available || !enabled)
         .opacity(available && enabled ? 1 : 0.3)
         .overlay(alignment: .trailing) { Rectangle().fill(divider).frame(width: 1) }
@@ -605,10 +1193,16 @@ struct SettingsView: View {
                         Button(Loc.string("Download puzzle library")) { lib.startDownload() }
                     }
                 }
-                Section(Loc.string("Source")) {
+                Section {
                     Link("dailykillersudoku.com", destination: URL(string: "https://www.dailykillersudoku.com")!)
                     Text(Loc.string("Puzzle content belongs to dailykillersudoku.com."))
                         .font(.footnote).foregroundStyle(.secondary)
+                } header: {
+                    Text(Loc.string("Source"))
+                } footer: {
+                    Text(versionText)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 4)
                 }
             }
             .navigationTitle(Loc.string("Settings"))
@@ -618,5 +1212,10 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var versionText: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        return Loc.format("Version %@", version)
     }
 }
