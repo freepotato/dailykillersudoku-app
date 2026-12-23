@@ -51,6 +51,11 @@ final class Library: ObservableObject {
     @Published var progress = Progress(count: 0)
     @Published var rows: [PuzzleRow] = []
     @Published var search = ""
+    @Published var difficultyFilter: Int?
+    @Published var kindFilter: Int?
+    @Published var statusFilter: PuzzleStatusFilter?
+    var hasActiveFilters: Bool { difficultyFilter != nil || kindFilter != nil || statusFilter != nil }
+    var hasLibraryQuery: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty || hasActiveFilters }
     // Home feed: today's website puzzles and the paginated recent list.
     @Published var today: DayFeed?
     @Published var todayFailed = false
@@ -76,6 +81,7 @@ final class Library: ObservableObject {
         didSet { UserDefaults.standard.set(language, forKey: "language") }
     }
     @Published var downloading = false
+    @Published var backgroundSyncing = false
     @Published var state = DownloadState.idle
     @Published var error: String?
     @Published var total = 0
@@ -99,6 +105,7 @@ final class Library: ObservableObject {
     private var offset = 0
     private var initialized = false
     private var downloadTask: Task<Void, Never>?
+    private var backgroundSyncCancelled = false
     private var timerTask: Task<Void, Never>?
     // Monotonic token invalidating in-flight open(_:) calls after home() or a
     // newer open, preventing a stale network response from replacing current.
@@ -110,12 +117,10 @@ final class Library: ObservableObject {
     // combinations panel. One cell, part of a cage, or several cages all work.
     var focusedCages: [(index: Int, sum: Int, size: Int, combinations: [[Int]])] {
         guard let p = current, p.kind != 0, !selected.isEmpty else { return [] }
-        // Resolve sums once and bucket cage sizes in a single pass instead of
-        // recomputing p.sums (which itself scans the puzzle) per cage and
-        // filtering all cells for every cage.
+        // Both sums and cage sizes come from the puzzle's thread-safe cache,
+        // so switching selection never rescans the board.
         let sums = p.sums
-        var sizeByCage: [Int: Int] = [:]
-        for cell in 0..<p.count { sizeByCage[p.cage(cell), default: 0] += 1 }
+        let sizeByCage = p.cache.cellsByCage(for: p).mapValues(\.count)
         var seen = Set<Int>()
         var cages: [Int] = []
         for cell in selected.sorted() where cell >= 0 && cell < p.count {
@@ -210,16 +215,30 @@ final class Library: ObservableObject {
     }
     func refreshRows() {
         do {
-            rows = try store?.rows(search: search, offset: 0) ?? []
+            rows = try store?.rows(search: search.trimmingCharacters(in: .whitespaces),
+                                   difficulty: difficultyFilter,
+                                   kind: kindFilter,
+                                   status: statusFilter,
+                                   offset: 0) ?? []
             offset = rows.count
             total = try store?.count() ?? 0
         } catch { self.error = Loc.format("Local storage: %@", error.localizedDescription) }
     }
     func more() {
         do {
-            let next = try store?.rows(search: search, offset: offset) ?? []
+            let next = try store?.rows(search: search.trimmingCharacters(in: .whitespaces),
+                                       difficulty: difficultyFilter,
+                                       kind: kindFilter,
+                                       status: statusFilter,
+                                       offset: offset) ?? []
             rows.append(contentsOf: next); offset += next.count
         } catch { self.error = error.localizedDescription }
+    }
+    func resetFilters() {
+        difficultyFilter = nil
+        kindFilter = nil
+        statusFilter = nil
+        refreshRows()
     }
 
     // MARK: home feed
@@ -553,9 +572,65 @@ final class Library: ObservableObject {
         Haptics.hint()
     }
 
+    // Bounded incremental sync for BGProcessingTask: make today's feed
+    // available offline, then advance the historical cursor by a few puzzles.
+    // Silent by design — background runs never surface alerts.
+    func runIncrementalSync(limit: Int = 8, timeBudget: TimeInterval = 20) async {
+        guard let store, !downloading, !backgroundSyncing else { return }
+        backgroundSyncing = true
+        backgroundSyncCancelled = false
+        defer { backgroundSyncing = false }
+        let deadline = Date().addingTimeInterval(timeBudget)
+        do {
+            let feed = try await site.fetchToday()
+            today = feed
+            cacheToday(feed)
+            for day in feed.puzzles {
+                if backgroundSyncCancelled || Task.isCancelled || Date() > deadline { break }
+                if let stats = day.stats { try? store.saveStats(stats, id: day.id) }
+                if try !store.puzzleExists(day.id) {
+                    let fetched = try await site.fetch(day.id)
+                    try store.put(fetched.puzzle)
+                    try await Task.sleep(nanoseconds: 350_000_000)
+                }
+            }
+            // Only advance the historical backlog if the user started it.
+            let cursor = max(1, UserDefaults.standard.integer(forKey: "syncCursor"))
+            if cursor > 1 {
+                let latest = try await site.latest()
+                var c = cursor
+                var downloaded = 0
+                while c <= latest, downloaded < limit, !backgroundSyncCancelled,
+                      !Task.isCancelled, Date() < deadline {
+                    if try !store.puzzleExists(c) {
+                        do {
+                            let fetched = try await site.fetch(c)
+                            try store.put(fetched.puzzle)
+                            if let stats = fetched.stats { try? store.saveStats(stats, id: c) }
+                            downloaded += 1
+                        } catch Website.Failure.missing {
+                        }
+                        try await Task.sleep(nanoseconds: 350_000_000)
+                    }
+                    c += 1
+                    UserDefaults.standard.set(c, forKey: "syncCursor")
+                }
+            }
+            refreshRows()
+            reloadRecent()
+        } catch {
+            // Silent: a failed background run is retried on the next launch.
+        }
+    }
+
+    func cancelBackgroundSync() {
+        backgroundSyncCancelled = true
+    }
+
     // Downloads only run when the user asks for them from Settings.
     func startDownload() {
         guard !downloading else { return }
+        if backgroundSyncing { cancelBackgroundSync() }
         downloading = true
         downloadTask = Task { [weak self] in await self?.download() }
     }

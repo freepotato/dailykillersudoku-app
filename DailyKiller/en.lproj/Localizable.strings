@@ -103,3 +103,22 @@
 "Difficulty 10" = "Difficulty 10";
 "No record yet" = "No record yet";
 "Strategies could not be loaded." = "Strategies could not be loaded.";
+
+/* Background sync */
+"Background sync" = "Background sync";
+"Keep today's puzzles ready offline in the background." = "Keep today's puzzles ready offline in the background.";
+"Background syncing…" = "Background syncing…";
+
+/* Filters */
+"Filter" = "Filter";
+"Filters" = "Filters";
+"Difficulty" = "Difficulty";
+"Puzzle type" = "Puzzle type";
+"Status" = "Status";
+"All" = "All";
+"Any difficulty" = "Any difficulty";
+"Killer" = "Killer";
+"Not started" = "Not started";
+"In progress" = "In progress";
+"Reset filters" = "Reset filters";
+"No puzzles match these filters." = "No puzzles match these filters.";

@@ -219,12 +219,47 @@ final class Store {
     // for list rows; substr prevents loading every full board BLOB during scan.
     private static let rowColumns = "p.id,p.date,p.difficulty,COALESCE(g.completed,0),g.id,substr(p.board,1,1),st.attempted,st.solved,st.no_hints,st.avg_minutes"
     private static let rowJoins = "FROM puzzles p LEFT JOIN progress g ON p.id=g.id LEFT JOIN site_stats st ON st.id=p.id"
-    func rows(search: String, offset: Int) throws -> [PuzzleRow] {
-        try statement("SELECT \(Self.rowColumns) \(Self.rowJoins) WHERE (?='' OR CAST(p.id AS TEXT) LIKE ? OR p.date LIKE ?) ORDER BY p.id DESC LIMIT 100 OFFSET ?") { s in
-            sqlite3_bind_text(s, 1, search, -1, transient)
+    private enum SQLArg {
+        case text(String)
+        case int(Int)
+    }
+
+    func rows(search: String, difficulty: Int?, kind: Int?, status: PuzzleStatusFilter?, offset: Int) throws -> [PuzzleRow] {
+        var clauses: [String] = []
+        var args: [SQLArg] = []
+        if !search.isEmpty {
+            clauses.append("(CAST(p.id AS TEXT) LIKE ? OR p.date LIKE ?)")
             let pattern = "%" + search + "%"
-            sqlite3_bind_text(s, 2, pattern, -1, transient); sqlite3_bind_text(s, 3, pattern, -1, transient)
-            sqlite3_bind_int64(s, 4, Int64(offset))
+            args.append(.text(pattern)); args.append(.text(pattern))
+        }
+        if let difficulty {
+            clauses.append("p.difficulty = ?")
+            args.append(.int(difficulty))
+        }
+        if let kind {
+            // First board byte is the kind (0/1/2): substr() returns a BLOB,
+            // so hex() converts it to "00"/"01"/"02" before CAST.
+            clauses.append("(CAST(hex(substr(p.board,1,1)) AS INTEGER) % 16) = ?")
+            args.append(.int(kind))
+        }
+        if let status {
+            switch status {
+            case .notStarted: clauses.append("g.id IS NULL")
+            case .inProgress: clauses.append("g.id IS NOT NULL AND COALESCE(g.completed,0) = 0")
+            case .completed: clauses.append("COALESCE(g.completed,0) = 1")
+            }
+        }
+        let whereClause = clauses.isEmpty ? "" : " WHERE " + clauses.joined(separator: " AND ")
+        let sql = "SELECT \(Self.rowColumns) \(Self.rowJoins)\(whereClause) ORDER BY p.id DESC LIMIT 100 OFFSET ?"
+        return try statement(sql) { s in
+            for (index, arg) in args.enumerated() {
+                let i = Int32(index + 1)
+                switch arg {
+                case .text(let value): sqlite3_bind_text(s, i, value, -1, transient)
+                case .int(let value): sqlite3_bind_int(s, i, Int32(value))
+                }
+            }
+            sqlite3_bind_int64(s, Int32(args.count + 1), Int64(offset))
             var rows: [PuzzleRow] = []
             while sqlite3_step(s) == SQLITE_ROW { rows.append(readRow(s)) }
             return rows

@@ -127,6 +127,95 @@ struct Palette {
     )
 }
 
+// Edge keys identify one straight side of a cage. `sign` is the inset
+// direction: +1 moves a top/left edge inward, -1 moves a bottom/right edge.
+private struct HKey: Hashable { let y: Int; let sign: Int }
+private struct VKey: Hashable { let x: Int; let sign: Int }
+
+// Pure cage topology (independent of cell size, theme and selection) is built
+// once per puzzle and reused across every Canvas redraw and every home card.
+// Label metrics are measured once at a reference cell width of 1pt and scaled
+// linearly, since all label fonts are fixed fractions of the cell width.
+private final class BoardRenderCache {
+    let first: [Int: Int]
+    let sizeByCage: [Int: Int]
+    let hEdges: [Int: [HKey: [Range<Int>]]]
+    let vEdges: [Int: [VKey: [Range<Int>]]]
+    private let lock = NSLock()
+    private var labelUnitSize: [Int: CGSize] = [:]
+
+    init(puzzle: Puzzle) {
+        let n = puzzle.size
+        var first: [Int: Int] = [:]
+        var sizeByCage: [Int: Int] = [:]
+        for i in 0..<puzzle.count {
+            let cage = puzzle.cage(i)
+            if first[cage] == nil { first[cage] = i }
+            sizeByCage[cage, default: 0] += 1
+        }
+        var hRaw: [Int: [HKey: [Range<Int>]]] = [:]
+        var vRaw: [Int: [VKey: [Range<Int>]]] = [:]
+        if puzzle.kind != 0 {
+            for i in 0..<puzzle.count {
+                let row = i / n, col = i % n, cage = puzzle.cage(i)
+                if row == 0 || puzzle.cage(i - n) != cage {
+                    hRaw[cage, default: [:]][HKey(y: row, sign: 1), default: []].append(col..<col + 1)
+                }
+                if row == n - 1 || puzzle.cage(i + n) != cage {
+                    hRaw[cage, default: [:]][HKey(y: row + 1, sign: -1), default: []].append(col..<col + 1)
+                }
+                if col == 0 || puzzle.cage(i - 1) != cage {
+                    vRaw[cage, default: [:]][VKey(x: col, sign: 1), default: []].append(row..<row + 1)
+                }
+                if col == n - 1 || puzzle.cage(i + 1) != cage {
+                    vRaw[cage, default: [:]][VKey(x: col + 1, sign: -1), default: []].append(row..<row + 1)
+                }
+            }
+        }
+        func merge(_ intervals: [Range<Int>]) -> [Range<Int>] {
+            let sorted = intervals.sorted { $0.lowerBound < $1.lowerBound }
+            var merged: [Range<Int>] = []
+            for range in sorted {
+                if let last = merged.last, range.lowerBound <= last.upperBound {
+                    merged[merged.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
+                } else {
+                    merged.append(range)
+                }
+            }
+            return merged
+        }
+        var hEdges: [Int: [HKey: [Range<Int>]]] = [:]
+        for (cage, keys) in hRaw {
+            hEdges[cage] = keys.mapValues(merge)
+        }
+        var vEdges: [Int: [VKey: [Range<Int>]]] = [:]
+        for (cage, keys) in vRaw {
+            vEdges[cage] = keys.mapValues(merge)
+        }
+        self.first = first
+        self.sizeByCage = sizeByCage
+        self.hEdges = hEdges
+        self.vEdges = vEdges
+    }
+
+    func labelSize(_ cage: Int, title: String, fontFactor: CGFloat, cellWidth: CGFloat, ctx: GraphicsContext) -> CGSize {
+        lock.lock()
+        if let unit = labelUnitSize[cage] {
+            lock.unlock()
+            return CGSize(width: unit.width * cellWidth, height: unit.height * cellWidth)
+        }
+        lock.unlock()
+        // Measure at 100pt for stable CoreText metrics, then normalize to 1pt.
+        let text = Text(title).font(.system(size: 100 * fontFactor, weight: .regular))
+        let measured = ctx.resolve(text).measure(in: CGSize(width: 300, height: 200))
+        let unit = CGSize(width: measured.width / 100, height: measured.height / 100)
+        lock.lock()
+        labelUnitSize[cage] = unit
+        lock.unlock()
+        return CGSize(width: unit.width * cellWidth, height: unit.height * cellWidth)
+    }
+}
+
 struct SudokuBoard: View {
     let puzzle: Puzzle
     let progress: Progress
@@ -136,6 +225,16 @@ struct SudokuBoard: View {
     let select: (Int, Bool) -> Void
     @State private var dragging = false
     @State private var lastCell: Int? = nil
+
+    private static let renderCache = NSCache<NSString, BoardRenderCache>()
+
+    private func renderCache() -> BoardRenderCache {
+        let key = "\(puzzle.id)|\(puzzle.kind)|\(puzzle.board.count)|\(puzzle.board.hashValue)" as NSString
+        if let cached = Self.renderCache.object(forKey: key) { return cached }
+        let created = BoardRenderCache(puzzle: puzzle)
+        Self.renderCache.setObject(created, forKey: key)
+        return created
+    }
 
     private func cell(at point: CGPoint, side: CGFloat) -> Int? {
         guard side > 0, point.x >= 0, point.y >= 0, point.x < side, point.y < side else { return nil }
@@ -163,11 +262,6 @@ struct SudokuBoard: View {
         .accessibilityLabel(Loc.string("Sudoku board. Select cells to enter numbers."))
     }
 
-    // Edge keys identify one straight side of a cage. `sign` is the inset
-    // direction: +1 moves a top/left edge inward, -1 moves a bottom/right edge.
-    private struct HKey: Hashable { let y: Int; let sign: Int }
-    private struct VKey: Hashable { let x: Int; let sign: Int }
-
     private func draw(_ ctx: GraphicsContext, side: CGFloat) {
         let n = puzzle.size
         guard n > 0, side > 0 else { return }
@@ -189,12 +283,13 @@ struct SudokuBoard: View {
         let boardRect = CGRect(x: 0, y: 0, width: side, height: side)
         ctx.fill(Path(boardRect), with: .color(palette.boardPaper))
         let grain = Paper.grain(dark: palette.dark)
+        let grainImage = Image(uiImage: grain)
         let tile = grain.size.width
         var gy: CGFloat = 0
         while gy < side {
             var gx: CGFloat = 0
             while gx < side {
-                ctx.draw(Image(uiImage: grain), at: CGPoint(x: gx + tile / 2, y: gy + tile / 2))
+                ctx.draw(grainImage, at: CGPoint(x: gx + tile / 2, y: gy + tile / 2))
                 gx += tile
             }
             gy += tile
@@ -258,60 +353,28 @@ struct SudokuBoard: View {
             let cageW = w * 0.022
             let dash: [CGFloat] = [w * 0.075, w * 0.07]
             let sumSize = w * 0.265
+            let render = renderCache()
+            let first = render.first
 
-            var first: [Int: Int] = [:]
-            for i in 0..<puzzle.count where first[puzzle.cage(i)] == nil {
-                first[puzzle.cage(i)] = i
-            }
-
-            // Measure each cage's sum label so its masking patch can wrap it.
+            // Cage label widths are measured once per puzzle and scaled by w.
             var labelSize: [Int: CGSize] = [:]
             var labelText: [Int: Text] = [:]
             for cage in first.keys {
                 let title: String
                 let font: Font
+                let factor: CGFloat
                 if puzzle.kind == 2 {
                     title = "\(cage + 1):\(sums[cage] == 0 ? "–" : String(sums[cage]))"
-                    font = .system(size: w * 0.175, weight: .regular)
+                    factor = 0.175
+                    font = .system(size: w * factor, weight: .regular)
                 } else {
                     title = String(sums[cage])
+                    factor = 0.265
                     font = .system(size: sumSize, weight: .regular)
                 }
-                let text = Text(title).font(font).foregroundColor(palette.sumInk)
-                labelText[cage] = text
-                labelSize[cage] = ctx.resolve(text).measure(in: CGSize(width: w * 3, height: sumSize * 2))
-            }
-
-            var hEdges: [Int: [HKey: [Range<Int>]]] = [:]
-            var vEdges: [Int: [VKey: [Range<Int>]]] = [:]
-
-            for i in 0..<puzzle.count {
-                let row = i / n, col = i % n, cage = puzzle.cage(i)
-                if row == 0 || puzzle.cage(i - n) != cage {
-                    hEdges[cage, default: [:]][HKey(y: row, sign: 1), default: []].append(col..<col + 1)
-                }
-                if row == n - 1 || puzzle.cage(i + n) != cage {
-                    hEdges[cage, default: [:]][HKey(y: row + 1, sign: -1), default: []].append(col..<col + 1)
-                }
-                if col == 0 || puzzle.cage(i - 1) != cage {
-                    vEdges[cage, default: [:]][VKey(x: col, sign: 1), default: []].append(row..<row + 1)
-                }
-                if col == n - 1 || puzzle.cage(i + 1) != cage {
-                    vEdges[cage, default: [:]][VKey(x: col + 1, sign: -1), default: []].append(row..<row + 1)
-                }
-            }
-
-            func merge(_ intervals: [Range<Int>]) -> [Range<Int>] {
-                let sorted = intervals.sorted { $0.lowerBound < $1.lowerBound }
-                var merged: [Range<Int>] = []
-                for range in sorted {
-                    if let last = merged.last, range.lowerBound <= last.upperBound {
-                        merged[merged.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
-                    } else {
-                        merged.append(range)
-                    }
-                }
-                return merged
+                labelText[cage] = Text(title).font(font).foregroundColor(palette.sumInk)
+                labelSize[cage] = render.labelSize(cage, title: title, fontFactor: factor,
+                                                   cellWidth: w, ctx: ctx)
             }
 
             func dashLine(_ path: (inout Path) -> Void) {
@@ -324,8 +387,8 @@ struct SudokuBoard: View {
             // Dashed perimeters stay continuous; the sum labels mask the lines
             // afterwards with square board-paper patches.
             for cage in first.keys {
-                for (key, intervals) in hEdges[cage] ?? [:] {
-                    for range in merge(intervals) {
+                for (key, intervals) in render.hEdges[cage] ?? [:] {
+                    for range in intervals {
                         let onOuterEdge = (key.y == 0 && key.sign == 1) || (key.y == n && key.sign == -1)
                         let y = CGFloat(key.y) * w + CGFloat(key.sign) * (onOuterEdge ? outerInset : margin)
                         let x0 = CGFloat(range.lowerBound) * w + (range.lowerBound == 0 ? outerInset : margin)
@@ -334,8 +397,8 @@ struct SudokuBoard: View {
                         dashLine { p in p.move(to: CGPoint(x: x0, y: y)); p.addLine(to: CGPoint(x: x1, y: y)) }
                     }
                 }
-                for (key, intervals) in vEdges[cage] ?? [:] {
-                    for range in merge(intervals) {
+                for (key, intervals) in render.vEdges[cage] ?? [:] {
+                    for range in intervals {
                         let onOuterEdge = (key.x == 0 && key.sign == 1) || (key.x == n && key.sign == -1)
                         let x = CGFloat(key.x) * w + CGFloat(key.sign) * (onOuterEdge ? outerInset : margin)
                         let y0 = CGFloat(range.lowerBound) * w + (range.lowerBound == 0 ? outerInset : margin)

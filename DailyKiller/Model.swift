@@ -9,12 +9,107 @@ extension Data {
     }
 }
 
+// Thread-safe derived data for one encoded puzzle. Canvas draws and view
+// updates can happen off the main actor, so every cache is guarded by a lock.
+// All arrays are recomputed only when the underlying board bytes change.
+final class PuzzleCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cachedBoard: Data?
+    private var _sums: [Int]?
+    private var _relations: [Puzzle.Relation]?
+    private var _cellsByCage: [Int: [Int]]?
+    private var _relationshipCells: [Int64: (Int, Int)?] = [:]
+
+    private func invalidateIfNeeded(_ p: Puzzle) -> Bool {
+        if cachedBoard == p.board { return false }
+        cachedBoard = p.board
+        _sums = nil
+        _relations = nil
+        _cellsByCage = nil
+        _relationshipCells.removeAll()
+        return true
+    }
+
+    // Callers must hold `lock`. Never call the public locked methods from here.
+    private func unlockedCellsByCage(_ p: Puzzle) -> [Int: [Int]] {
+        if let cached = _cellsByCage { return cached }
+        var map: [Int: [Int]] = [:]
+        if p.kind != 0 {
+            for i in 0..<p.count { map[p.cage(i), default: []].append(i) }
+        }
+        _cellsByCage = map
+        return map
+    }
+
+    private func unlockedSums(_ p: Puzzle) -> [Int] {
+        if let cached = _sums { return cached }
+        guard p.kind != 0 else { _sums = []; return [] }
+        let cellsByCage = unlockedCellsByCage(p)
+        let n = (cellsByCage.keys.max() ?? -1) + 1
+        let start = 2 + 2 * p.count
+        let result = (0..<n).map { Int(p.board[start + $0]) }
+        _sums = result
+        return result
+    }
+
+    func sums(for p: Puzzle) -> [Int] {
+        lock.lock(); defer { lock.unlock() }
+        _ = invalidateIfNeeded(p)
+        return unlockedSums(p)
+    }
+
+    func relations(for p: Puzzle) -> [Puzzle.Relation] {
+        lock.lock(); defer { lock.unlock() }
+        _ = invalidateIfNeeded(p)
+        if let cached = _relations { return cached }
+        guard p.kind == 2 else { _relations = []; return [] }
+        let start = 2 + 2 * p.count + unlockedSums(p).count
+        let result = (0..<Int(p.board[start])).map { k in
+            let a = Int(p.board[start + 1 + 2 * k]), b = Int(p.board[start + 2 + 2 * k])
+            return Puzzle.Relation(a: (a >> 1) & 63, b: (b >> 2) & 63, op: ((a & 1) << 2) | (b & 3))
+        }
+        _relations = result
+        return result
+    }
+
+    func cellsByCage(for p: Puzzle) -> [Int: [Int]] {
+        lock.lock(); defer { lock.unlock() }
+        _ = invalidateIfNeeded(p)
+        return unlockedCellsByCage(p)
+    }
+
+    func relationshipCells(for p: Puzzle, _ relation: Puzzle.Relation) -> (Int, Int)? {
+        lock.lock(); defer { lock.unlock() }
+        _ = invalidateIfNeeded(p)
+        let key = Int64(relation.a) << 32 | Int64(relation.b)
+        if let cached = _relationshipCells[key] { return cached }
+        let cells = unlockedCellsByCage(p)
+        var found: (Int, Int)? = nil
+        for i in cells[relation.a] ?? [] {
+            for j in cells[relation.b] ?? [] {
+                if abs(i / p.size - j / p.size) + abs(i % p.size - j % p.size) == 1 {
+                    found = (i, j)
+                    break
+                }
+            }
+            if found != nil { break }
+        }
+        _relationshipCells[key] = found
+        return found
+    }
+}
+
 struct Puzzle: Codable, Identifiable {
     var id: Int
     var date: String
     var difficulty: Int
     var board: Data
     var solution: Data
+    // Excluded from Codable: derived purely from `board`, shared across copies.
+    let cache = PuzzleCache()
+    private enum CodingKeys: String, CodingKey {
+        case id, date, difficulty, board, solution
+    }
     var size: Int { Int(board[1] >> 4) }
     var boxRows: Int { Int((board[1] >> 2) & 3) + 1 }
     var boxCols: Int { Int(board[1] & 3) + 1 }
@@ -22,12 +117,7 @@ struct Puzzle: Codable, Identifiable {
     var count: Int { size * size }
     func given(_ i: Int) -> Int { Int(board[2 + (kind == 0 ? i : 2*i)]) }
     func cage(_ i: Int) -> Int { kind == 0 ? -1 : Int(board[3 + 2*i]) }
-    var sums: [Int] {
-        guard kind != 0 else { return [] }
-        let n = (0..<count).map { cage($0) }.max()! + 1
-        let start = 2 + 2*count
-        return (0..<n).map { Int(board[start+$0]) }
-    }
+    var sums: [Int] { cache.sums(for: self) }
     struct Relation {
         let a: Int
         let b: Int
@@ -43,24 +133,10 @@ struct Puzzle: Codable, Identifiable {
             }
         }
     }
-    var relations: [Relation] {
-        guard kind == 2 else { return [] }
-        let start = 2 + 2*count + sums.count
-        return (0..<Int(board[start])).map { k in
-            let a = Int(board[start+1+2*k]), b = Int(board[start+2+2*k])
-            return Relation(a: (a >> 1) & 63, b: (b >> 2) & 63, op: ((a & 1) << 2) | (b & 3))
-        }
-    }
+    var relations: [Relation] { cache.relations(for: self) }
     // Locate the first shared edge for placing a comparison sign.
     func relationshipCells(_ relation: Relation) -> (Int, Int)? {
-        for i in 0..<count where cage(i) == relation.a {
-            for j in 0..<count where cage(j) == relation.b {
-                if abs(i / size - j / size) + abs(i % size - j % size) == 1 {
-                    return (i, j)
-                }
-            }
-        }
-        return nil
+        cache.relationshipCells(for: self, relation)
     }
     static func validate(_ board: Data, _ solution: Data) -> Bool {
         let b = Array(board), s = Array(solution)
@@ -174,6 +250,18 @@ struct SolveStats: Equatable {
     // Average finishing time in seconds per band; nil means nothing finished
     // at that band yet, which the UI renders as "no record".
     var averageSeconds: [DifficultyBand: Int?]
+}
+
+enum PuzzleStatusFilter: String, CaseIterable, Identifiable {
+    case notStarted, inProgress, completed
+    var id: String { rawValue }
+    var titleKey: String {
+        switch self {
+        case .notStarted: return "Not started"
+        case .inProgress: return "In progress"
+        case .completed: return "Completed"
+        }
+    }
 }
 
 // Enumerates killer-cage combinations: distinct digits 1...maxDigit of a given

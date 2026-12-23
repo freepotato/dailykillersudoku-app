@@ -41,6 +41,8 @@ struct DailyKillerApp: App {
         if let url = Bundle.main.url(forResource: "Delius-Regular", withExtension: "ttf") {
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         }
+        BackgroundSync.register(lib: library)
+        BackgroundSync.schedule()
     }
 
     var body: some Scene {
@@ -73,7 +75,11 @@ struct RootView: View {
             // An app left open across midnight keeps its old feed otherwise:
             // re-check on every foreground return so the daily puzzles roll
             // over without a cold launch.
-            if phase == .active { Task { await lib.refreshTodayIfNeeded() } }
+            if phase == .active {
+                Task { await lib.refreshTodayIfNeeded() }
+            } else if phase == .background {
+                BackgroundSync.schedule()
+            }
         }
         .preferredColorScheme(lib.preferredScheme)
         .sheet(item: $lib.sheet) { route in
@@ -102,6 +108,7 @@ struct HomeView: View {
     @Environment(\.colorScheme) private var systemScheme
     @FocusState private var searchFocused: Bool
     @State private var showBackToTop = false
+    @State private var showFilters = false
 
     private var palette: Palette { Palette.of(lib.preferredScheme ?? systemScheme) }
     private var trimmedQuery: String { lib.search.trimmingCharacters(in: .whitespaces) }
@@ -112,7 +119,7 @@ struct HomeView: View {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     Color.clear.frame(height: 0).id("homeTop")
 
-                    if !trimmedQuery.isEmpty {
+                    if lib.hasLibraryQuery {
                         searchContent
                     } else {
                         todayHeader
@@ -317,7 +324,7 @@ struct HomeView: View {
         }
 
         if lib.rows.isEmpty {
-            Text(Loc.string("No puzzles match your search."))
+            Text(Loc.string(lib.hasActiveFilters ? "No puzzles match these filters." : "No puzzles match your search."))
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
@@ -355,42 +362,58 @@ struct HomeView: View {
     }
 
     private func bottomBar(scrollProxy: ScrollViewProxy) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.secondary)
-            TextField(Loc.string("Search puzzles or enter a number"), text: $lib.search)
-                .font(.system(size: 16))
-                .keyboardType(.numbersAndPunctuation)
-                .submitLabel(.search)
-                .focused($searchFocused)
-                .onChange(of: lib.search) { lib.scheduleSearchRefresh() }
-            if !lib.search.isEmpty {
+        VStack(spacing: 8) {
+            if showFilters { filterPanel }
+            HStack(spacing: 9) {
                 Button {
-                    lib.clearSearch()
+                    withAnimation(.easeOut(duration: 0.2)) { showFilters.toggle() }
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(.secondary)
+                    Image(systemName: lib.hasActiveFilters
+                          ? "line.3.horizontal.decrease.circle.fill"
+                          : "line.3.horizontal.decrease.circle")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(lib.hasActiveFilters ? palette.accent : .secondary)
+                        .frame(width: 26, height: 36)
+                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel(Loc.string("Clear"))
+                .accessibilityLabel(Loc.string("Filters"))
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                TextField(Loc.string("Search puzzles or enter a number"), text: $lib.search)
+                    .font(.system(size: 16))
+                    .keyboardType(.numbersAndPunctuation)
+                    .submitLabel(.search)
+                    .focused($searchFocused)
+                    .onChange(of: lib.search) { lib.scheduleSearchRefresh() }
+                if !lib.search.isEmpty {
+                    Button {
+                        lib.clearSearch()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 17))
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityLabel(Loc.string("Clear"))
+                }
             }
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 46)
-        .background(
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .fill(palette.surface)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .stroke(palette.ink.opacity(0.10), lineWidth: 1)
+            .padding(.horizontal, 14)
+            .frame(height: 46)
+            .background(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .fill(palette.surface)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .stroke(palette.ink.opacity(0.10), lineWidth: 1)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 8)
         .background(palette.paper.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .topTrailing) {
+            let backVisible = showBackToTop && !showFilters
             Button {
                 withAnimation(.easeOut(duration: 0.25)) {
                     scrollProxy.scrollTo("homeTop", anchor: .top)
@@ -407,10 +430,88 @@ struct HomeView: View {
             .accessibilityLabel(Loc.string("Back to top"))
             .padding(.trailing, 18)
             .offset(y: -58)
-            .opacity(showBackToTop ? 1 : 0)
-            .allowsHitTesting(showBackToTop)
-            .animation(.easeInOut(duration: 0.2), value: showBackToTop)
+            .opacity(backVisible ? 1 : 0)
+            .allowsHitTesting(backVisible)
+            .animation(.easeInOut(duration: 0.2), value: backVisible)
         }
+    }
+
+    // MARK: filters
+
+    private var filterPanel: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text(Loc.string("Filters"))
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .foregroundStyle(palette.ink)
+                Spacer(minLength: 0)
+                if lib.hasActiveFilters {
+                    Button(Loc.string("Reset filters")) { lib.resetFilters() }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                }
+            }
+            filterRow(title: Loc.string("Difficulty")) {
+                filterChip(Loc.string("Any difficulty"), active: lib.difficultyFilter == nil) {
+                    lib.difficultyFilter = nil; lib.refreshRows()
+                }
+                ForEach(1...10, id: \.self) { value in
+                    filterChip("\(value)", active: lib.difficultyFilter == value) {
+                        lib.difficultyFilter = value; lib.refreshRows()
+                    }
+                }
+            }
+            filterRow(title: Loc.string("Puzzle type")) {
+                filterChip(Loc.string("All"), active: lib.kindFilter == nil) {
+                    lib.kindFilter = nil; lib.refreshRows()
+                }
+                filterChip(Loc.string("Killer"), active: lib.kindFilter == 1) {
+                    lib.kindFilter = 1; lib.refreshRows()
+                }
+                filterChip(Loc.string("Greater"), active: lib.kindFilter == 2) {
+                    lib.kindFilter = 2; lib.refreshRows()
+                }
+            }
+            filterRow(title: Loc.string("Status")) {
+                filterChip(Loc.string("All"), active: lib.statusFilter == nil) {
+                    lib.statusFilter = nil; lib.refreshRows()
+                }
+                ForEach(PuzzleStatusFilter.allCases) { status in
+                    filterChip(Loc.string(status.titleKey), active: lib.statusFilter == status) {
+                        lib.statusFilter = status; lib.refreshRows()
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
+    private func filterRow<Content: View>(title: String, @ViewBuilder chips: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) { chips() }
+                    .padding(.vertical, 1)
+            }
+        }
+    }
+
+    private func filterChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: active ? .bold : .medium))
+                .foregroundStyle(active ? palette.surface : palette.ink.opacity(0.8))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(active ? palette.accent : palette.ink.opacity(0.055)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(DockPressStyle())
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -1202,6 +1303,19 @@ struct SettingsView: View {
                 Section(Loc.string("Puzzle library")) {
                     Text(Loc.format("%ld puzzles stored", lib.total))
                     Text(lib.status).font(.footnote).foregroundStyle(.secondary)
+                    if lib.backgroundSyncing {
+                        Text(Loc.string("Background syncing…"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Toggle(Loc.string("Background sync"), isOn: Binding(
+                        get: { BackgroundSync.isEnabled },
+                        set: { enabled in
+                            BackgroundSync.isEnabled = enabled
+                            if enabled { BackgroundSync.schedule() }
+                        }
+                    ))
+                    Text(Loc.string("Keep today's puzzles ready offline in the background."))
+                        .font(.footnote).foregroundStyle(.secondary)
                     if lib.downloading {
                         Button(Loc.string("Stop downloading")) { lib.stopDownload() }
                     } else {

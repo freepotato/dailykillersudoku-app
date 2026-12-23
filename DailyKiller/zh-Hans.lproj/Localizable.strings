@@ -103,3 +103,22 @@
 "Difficulty 10" = "10 级";
 "No record yet" = "暂无记录";
 "Strategies could not be loaded." = "策略内容加载失败。";
+
+/* Background sync */
+"Background sync" = "后台增量同步";
+"Keep today's puzzles ready offline in the background." = "后台自动缓存当日题目，离线也能打开。";
+"Background syncing…" = "后台同步中…";
+
+/* Filters */
+"Filter" = "筛选";
+"Filters" = "筛选";
+"Difficulty" = "难度";
+"Puzzle type" = "题型";
+"Status" = "状态";
+"All" = "全部";
+"Any difficulty" = "不限难度";
+"Killer" = "普通 Killer";
+"Not started" = "未开始";
+"In progress" = "进行中";
+"Reset filters" = "重置筛选";
+"No puzzles match these filters." = "没有符合筛选条件的题目。";
