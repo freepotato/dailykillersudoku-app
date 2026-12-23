@@ -2,9 +2,22 @@ name: iOS build
 on:
   push:
   pull_request:
+  workflow_dispatch:
+# Only the newest run per ref stays queued: superseded pushes would otherwise
+# each hold a macOS runner slot while waiting to be acquired.
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-latest
+    # Pinned to the Intel image on purpose. `macos-latest` resolves to an arm64
+    # image whose pool is frequently exhausted ("The job was not acquired by
+    # Runner of type hosted even after multiple attempts" / "capacity
+    # constraints, jobs targeting macOS arm64 runners"), which cancelled the
+    # job after 15 minutes of queueing without ever starting a step. The
+    # x86_64 pool is separate and has consistently had capacity.
+    runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Test puzzle decoding
