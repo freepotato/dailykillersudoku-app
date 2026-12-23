@@ -18,6 +18,8 @@
 		000000000000000000000061 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000060 /* Localization.swift */; };
 		000000000000000000000065 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000064 /* Localizable.strings */; };
 		000000000000000000000071 /* Delius-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000070 /* Delius-Regular.ttf */; };
+		000000000000000000000081 /* Menu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000080 /* Menu.swift */; };
+		000000000000000000000083 /* Strategies in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000082 /* Strategies */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +36,8 @@
 		000000000000000000000062 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		000000000000000000000063 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		000000000000000000000070 /* Delius-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = font.ttf; path = "Delius-Regular.ttf"; sourceTree = "<group>"; };
+		000000000000000000000080 /* Menu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Menu.swift; sourceTree = "<group>"; };
+		000000000000000000000082 /* Strategies */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Strategies; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -67,9 +71,11 @@
 				000000000000000000000018 /* Library.swift */,
 				000000000000000000000019 /* Board.swift */,
 				000000000000000000000060 /* Localization.swift */,
+				000000000000000000000080 /* Menu.swift */,
 				000000000000000000000064 /* Localizable.strings */,
 				000000000000000000000070 /* Delius-Regular.ttf */,
 				000000000000000000000052 /* Assets.xcassets */,
+				000000000000000000000082 /* Strategies */,
 			);
 			path = DailyKiller;
 			sourceTree = "<group>";
@@ -145,6 +151,7 @@
 				000000000000000000000053 /* Assets.xcassets in Resources */,
 				000000000000000000000065 /* Localizable.strings in Resources */,
 				000000000000000000000071 /* Delius-Regular.ttf in Resources */,
+				000000000000000000000083 /* Strategies in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -162,6 +169,7 @@
 				00000000000000000000002C /* Library.swift in Sources */,
 				00000000000000000000002D /* Board.swift in Sources */,
 				000000000000000000000061 /* Localization.swift in Sources */,
+				000000000000000000000081 /* Menu.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -53,6 +53,7 @@ struct DailyKillerApp: App {
 struct RootView: View {
     @ObservedObject var lib: Library
     @State private var path: [Int] = []
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -68,8 +69,21 @@ struct RootView: View {
             // lives for the RootView lifetime and never re-runs on navigation.
             if path.isEmpty, let resumeID = lib.launchResumeID { path = [resumeID] }
         }
+        .onChange(of: scenePhase) { _, phase in
+            // An app left open across midnight keeps its old feed otherwise:
+            // re-check on every foreground return so the daily puzzles roll
+            // over without a cold launch.
+            if phase == .active { Task { await lib.refreshTodayIfNeeded() } }
+        }
         .preferredColorScheme(lib.preferredScheme)
-        .sheet(isPresented: $lib.settings) { SettingsView(lib: lib) }
+        .sheet(item: $lib.sheet) { route in
+            switch route {
+            case .statistics: StatisticsView(lib: lib)
+            case .strategies: StrategiesView()
+            case .settings: SettingsView(lib: lib)
+            case .about: AboutView()
+            }
+        }
         .alert("Daily Killer Sudoku",
                isPresented: Binding(get: { lib.error != nil || lib.message != nil },
                                     set: { if !$0 { lib.error = nil; lib.message = nil } })) {
@@ -101,7 +115,6 @@ struct HomeView: View {
                     if !trimmedQuery.isEmpty {
                         searchContent
                     } else {
-                        completedCard
                         todayHeader
                         todayCards
                         recentHeader
@@ -130,45 +143,34 @@ struct HomeView: View {
             }
         }
         .background(palette.paper.ignoresSafeArea())
-        .navigationTitle("Daily Killer")
+        .navigationTitle("Daily Killer Sudoku")
         .task { await lib.activateHome() }
         .toolbar {
             ToolbarItem(placement: lib.settingsOnLeft ? .topBarLeading : .topBarTrailing) {
-                Button { lib.settings = true } label: {
-                    Image(systemName: "gearshape")
+                Menu {
+                    Button { lib.sheet = .statistics } label: {
+                        Label(Loc.string("Statistics"), systemImage: "chart.bar.xaxis")
+                    }
+                    Button { lib.sheet = .strategies } label: {
+                        Label(Loc.string("Strategies"), systemImage: "lightbulb.max")
+                    }
+                    Divider()
+                    Button { lib.sheet = .settings } label: {
+                        Label(Loc.string("Settings"), systemImage: "gearshape")
+                    }
+                    Button { lib.sheet = .about } label: {
+                        Label(Loc.string("About"), systemImage: "info.circle")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
                 }
-                .accessibilityLabel(Loc.string("Settings"))
+                .accessibilityLabel(Loc.string("Menu"))
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button(Loc.string("Done")) { searchFocused = false }
             }
         }
-    }
-
-    // MARK: completed counter
-
-    private var completedCard: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                Circle().fill(Color.green.opacity(0.15)).frame(width: 48, height: 48)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 23, weight: .heavy))
-                    .foregroundStyle(.green)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Loc.format("%ld completed", lib.completedCount))
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
-                    .foregroundStyle(palette.ink)
-                Text(Loc.string("Finished on this device"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardBackground)
     }
 
     // MARK: today
@@ -180,7 +182,20 @@ struct HomeView: View {
                 .foregroundStyle(palette.ink)
             Spacer(minLength: 0)
             if let date = lib.today?.date {
-                Text(date).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                // The date badge is the answer to "which day am I looking at?":
+                // the feed is fetched from the website's UTC day, which can lag
+                // the device's local date.
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 10, weight: .bold))
+                    Text(date)
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(palette.accent)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(palette.accent.opacity(0.12)))
+                .accessibilityLabel(Loc.format("Puzzles for %@", date))
             }
         }
         .padding(.top, 8)
@@ -1208,7 +1223,7 @@ struct SettingsView: View {
             .navigationTitle(Loc.string("Settings"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(Loc.string("Done")) { lib.settings = false }
+                    Button(Loc.string("Done")) { lib.sheet = nil }
                 }
             }
         }

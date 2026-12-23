@@ -51,15 +51,21 @@ final class Library: ObservableObject {
     @Published var progress = Progress(count: 0)
     @Published var rows: [PuzzleRow] = []
     @Published var search = ""
-    // Home feed: completed counter, today's website puzzles, paginated recent.
-    @Published var completedCount = 0
+    // Home feed: today's website puzzles and the paginated recent list.
     @Published var today: DayFeed?
     @Published var todayFailed = false
     @Published var todayLoading = false
     @Published var recent: [PuzzleRow] = []
     @Published var recentHasMore = false
     @Published var loadingRecent = false
-    @Published var settings = false
+    // Sheets presented from the home toolbar menu. `settings` used to be a
+    // bare Bool; the menu now hosts several destinations behind one button.
+    enum HomeSheet: String, Identifiable {
+        case statistics, strategies, settings, about
+        var id: String { rawValue }
+    }
+    @Published var sheet: HomeSheet?
+    @Published var solveStats = SolveStats(completed: 0, attempted: 0, averageSeconds: [:])
     @Published var settingsOnLeft = UserDefaults.standard.bool(forKey: "settingsOnLeft") {
         didSet { UserDefaults.standard.set(settingsOnLeft, forKey: "settingsOnLeft") }
     }
@@ -146,8 +152,9 @@ final class Library: ObservableObject {
         initialized = true
         // Paint the cached today feed before any async work so a cold launch on
         // the same UTC day renders instantly without waiting for the network.
-        // Stale feeds are left for loadToday() to replace (or fall back to).
-        loadCachedToday(acceptStale: false)
+        // A feed dated anything but today is ignored here and replaced by
+        // refreshTodayIfNeeded()'s live fetch.
+        loadCachedToday()
         do {
             let db = try Store()
             store = db
@@ -180,8 +187,13 @@ final class Library: ObservableObject {
             }
         }
     }
+    // The clock lives in SQLite so the statistics screen can average finished
+    // times. The legacy UserDefaults key is still written for one release so a
+    // downgrade does not throw away running timers.
     func persistElapsed() {
-        if let id = current?.id { UserDefaults.standard.set(elapsedSeconds, forKey: "elapsed.\(id)") }
+        guard let id = current?.id else { return }
+        UserDefaults.standard.set(elapsedSeconds, forKey: "elapsed.\(id)")
+        try? store?.setClock(elapsedSeconds, id: id)
     }
     func stopTimer() {
         persistElapsed()
@@ -214,6 +226,11 @@ final class Library: ObservableObject {
     private let recentPageSize = 50
     // Persisted DayFeed so repeated launches on the same day need no network.
     private let todayCacheKey = "dayFeed.cache.v1"
+    // Timestamp of the last live attempt, used to throttle the "site has not
+    // published today yet" case so returning to the foreground cannot turn
+    // into a request per activation.
+    private let todayAttemptKey = "dayFeed.lastAttempt.v1"
+    private let todayRetryInterval: TimeInterval = 600
 
     private static let utcDayFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -223,20 +240,20 @@ final class Library: ObservableObject {
         return f
     }()
 
-    // The site may still serve yesterday's date early in the UTC day, so the
-    // same three-day fallback window as Website.fetchToday defines "current".
-    private func isCurrentFeedDate(_ date: String) -> Bool {
-        (0...2).contains {
-            date == Self.utcDayFormatter.string(from: Date().addingTimeInterval(Double(-$0) * 86400))
-        }
-    }
+    // The website publishes per UTC day, so "today" is the current UTC date.
+    private var todayUTC: String { Self.utcDayFormatter.string(from: Date()) }
+
+    // A cached feed is only reused when it is dated today. Anything older has
+    // to be replaced by a live fetch, which is what keeps the daily puzzles
+    // rolling over on their own.
+    private func isTodayFeed(_ date: String) -> Bool { date == todayUTC }
 
     @discardableResult
-    func loadCachedToday(acceptStale: Bool = false) -> Bool {
+    func loadCachedToday(allowStale: Bool = false) -> Bool {
         guard today == nil,
               let data = UserDefaults.standard.data(forKey: todayCacheKey),
               let feed = try? JSONDecoder().decode(DayFeed.self, from: data),
-              acceptStale || isCurrentFeedDate(feed.date) else { return false }
+              allowStale || isTodayFeed(feed.date) else { return false }
         today = feed
         return true
     }
@@ -247,21 +264,35 @@ final class Library: ObservableObject {
         }
     }
 
+    // Runs on every home activation and on every return to the foreground:
+    // keep the on-screen feed when it is dated today, otherwise go online.
+    func refreshTodayIfNeeded() async {
+        if let date = today?.date, isTodayFeed(date) { return }
+        if today == nil, loadCachedToday() { return }
+        let last = UserDefaults.standard.double(forKey: todayAttemptKey)
+        guard Date().timeIntervalSince1970 - last > todayRetryInterval else { return }
+        await loadToday()
+    }
+
     func activateHome() async {
         start()
         reloadRecent()
-        // Same-day launches already have the decoded cache from start(); only a
-        // new day (or a first launch) reaches the network.
-        if today == nil { await loadToday() }
+        await refreshTodayIfNeeded()
     }
 
     func reloadRecent() {
         do {
-            completedCount = try store?.completedCount() ?? 0
+            solveStats = try store?.solveStats() ?? SolveStats(completed: 0, attempted: 0, averageSeconds: [:])
             let page = try store?.recentRows(offset: 0, limit: recentPageSize) ?? []
             recent = page
             recentHasMore = page.count == recentPageSize
             loadingRecent = false
+        } catch { self.error = Loc.format("Local storage: %@", error.localizedDescription) }
+    }
+
+    func refreshStatistics() {
+        do {
+            solveStats = try store?.solveStats() ?? SolveStats(completed: 0, attempted: 0, averageSeconds: [:])
         } catch { self.error = Loc.format("Local storage: %@", error.localizedDescription) }
     }
 
@@ -286,6 +317,7 @@ final class Library: ObservableObject {
         guard !todayLoading else { return }
         todayLoading = true
         todayFailed = false
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: todayAttemptKey)
         do {
             let feed = try await site.fetchToday()
             if let store {
@@ -297,8 +329,8 @@ final class Library: ObservableObject {
             cacheToday(feed)
         } catch {
             // Offline / site error: keep the last known feed on screen even if
-            // its date has aged out of the current UTC window.
-            if today == nil, !loadCachedToday(acceptStale: true) { todayFailed = true }
+            // its date has aged out of "today".
+            if today == nil, !loadCachedToday(allowStale: true) { todayFailed = true }
         }
         todayLoading = false
     }
@@ -309,7 +341,12 @@ final class Library: ObservableObject {
         current = p
         selected = []; undoStack = []; draft = false
         wrongCells = []
-        elapsedSeconds = max(0, UserDefaults.standard.integer(forKey: "elapsed.\(p.id)"))
+        // Prefer the database clock; fall back to the legacy UserDefaults value
+        // once so upgrades keep the time already spent on a puzzle.
+        let stored = (try? store.clock(p.id)) ?? nil
+        let legacy = UserDefaults.standard.integer(forKey: "elapsed.\(p.id)")
+        elapsedSeconds = max(0, stored ?? legacy)
+        if stored == nil, legacy > 0 { try? store.setClock(legacy, id: p.id) }
         clock.seconds = elapsedSeconds
         timerPaused = UserDefaults.standard.bool(forKey: "paused.\(p.id)")
     }
@@ -413,6 +450,14 @@ final class Library: ObservableObject {
             }
             draft = true
         }
+        // A lone pencil mark is not a draft, it is an answer the player just
+        // could not let go of: promoting it back to a full-size value keeps the
+        // rule "one digit on a cell always renders large" true, including after
+        // toggling a digit off and on again.
+        for i in (0..<p.count) where p.given(i) == 0 && next.values[i] == 0 && next.notes[i].nonzeroBitCount == 1 {
+            next.values[i] = UInt8(next.notes[i].trailingZeroBitCount + 1)
+            next.notes[i] = 0
+        }
         guard next.values != progress.values || next.notes != progress.notes else { return }
         pushUndo()
         progress = next
@@ -464,7 +509,7 @@ final class Library: ObservableObject {
             message = Loc.string("Puzzle solved!")
             timerPaused = false
             UserDefaults.standard.set(false, forKey: "paused.\(p.id)")
-            UserDefaults.standard.set(elapsedSeconds, forKey: "elapsed.\(p.id)")
+            persistElapsed()
         }
     }
     func undo() {
@@ -482,6 +527,7 @@ final class Library: ObservableObject {
         elapsedSeconds = 0
         clock.seconds = 0
         UserDefaults.standard.set(0, forKey: "elapsed.\(p.id)")
+        try? store?.setClock(0, id: p.id)
         UserDefaults.standard.set(false, forKey: "paused.\(p.id)")
         timerPaused = false
         draft = false

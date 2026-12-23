@@ -1,0 +1,840 @@
+{
+  "categories": [
+    {
+      "id": "basic",
+      "title": {
+        "zh": "基础",
+        "en": "Basics"
+      },
+      "subtitle": {
+        "zh": "三条规则加两个入门技巧。规则是题目本身的性质，技巧才需要推理。",
+        "en": "Three rules plus two opening techniques. Rules follow from the puzzle itself; techniques need reasoning."
+      },
+      "strategies": [
+        {
+          "id": "unique-combination",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "笼组合",
+            "en": "Cage combinations"
+          },
+          "summary": {
+            "zh": "一个笼的和与格数只对应一种数字组合时，笼内每格都只能填这组数字。",
+            "en": "When a cage's sum and size allow only one set of digits, every cell in it is limited to those digits."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "杀手数独的每个笼里数字互不相同。给定和与格数，就能列出所有可能的组合；组合越少，笼里能出现的数字就越少。",
+              "en": "Digits inside a killer cage are all different. Given the sum and size you can list every possible combination; the fewer survive, the fewer digits can appear inside."
+            },
+            {
+              "type": "text",
+              "zh": "当组合只剩一种时，笼内每一格的候选都只能是这一组数字。把它们写进铅笔标记，周围的格子往往立刻跟着收紧。",
+              "en": "When only one combination survives, every cell in that cage can hold nothing but those digits. Pencil them in and the surrounding cells usually tighten at once."
+            },
+            {
+              "type": "image",
+              "file": "unique-combination-before.jpg",
+              "caption": {
+                "zh": "红框的笼和为 16、共 2 格，唯一组合是 7 和 9，所以两格都只能填 7 或 9。",
+                "en": "The red cage sums to 16 across two cells: the only combination is 7 and 9, so both cells are limited to 7 or 9."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "常用的组合不用背：两格和 3 只有 1+2，和 4 只有 1+3，和 17 只有 8+9。真正需要列的只有三格以上的笼。",
+              "en": "No need to memorise a table: two cells summing to 3 must be 1+2, to 4 must be 1+3, to 17 must be 8+9. Only cages of three or more really need listing."
+            }
+          ]
+        },
+        {
+          "id": "naked-single",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "唯一余数",
+            "en": "Naked single"
+          },
+          "summary": {
+            "zh": "某一格的候选只剩一个数字时，这个数字就是它的答案。",
+            "en": "When a cell has exactly one candidate left, that digit is its answer."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "把一格所在行、列、宫里已经出现的数字划掉，再套上笼的组合限制。剩下的候选如果只有一个，这一格就确定了。",
+              "en": "Cross off the digits already present in the cell's row, column and box, then apply the cage restriction. If one candidate survives, the cell is solved."
+            },
+            {
+              "type": "image",
+              "file": "naked-single-before.jpg",
+              "caption": {
+                "zh": "红框这一格在排除同行、同列、同宫以及笼的限制后，只剩一个候选。",
+                "en": "After eliminating the row, column, box and cage restrictions, the red cell has a single candidate left."
+              }
+            },
+            {
+              "type": "image",
+              "file": "naked-single-after.jpg",
+              "caption": {
+                "zh": "填入之后，它所在的行、列、宫和笼都会跟着少一个候选。",
+                "en": "Once filled, its row, column, box and cage all lose a candidate."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "这是整道题里最省力的一步。卡住的时候，先把全盘候选标成铅笔标记，再扫一遍找只剩一个的格子。",
+              "en": "This is the cheapest move on the board. When stuck, pencil the candidates everywhere and scan for cells with a single option."
+            }
+          ]
+        },
+        {
+          "id": "hidden-single",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "隐性唯一数",
+            "en": "Hidden single"
+          },
+          "summary": {
+            "zh": "某个数字在一行、一列或一宫里只剩一个格子能放时，就是它了。",
+            "en": "When a digit can only go in one cell of a row, column or box, that cell is its home."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "和唯一余数相反：这里看的不是这一格能填什么，而是这个数字还能去哪。逐个数字问一句：这一宫里还有几格能放它？只剩一格就填。",
+              "en": "The mirror image of a naked single: instead of asking what a cell can take, ask where a digit can still go. For each digit, count the cells left in the house; one cell means fill it."
+            },
+            {
+              "type": "image",
+              "file": "hidden-single-before.jpg",
+              "caption": {
+                "zh": "蓝框是这个宫里其余的格子，它们都已经排除了 8；红框是唯一还能放 8 的格子。",
+                "en": "The blue cells are the rest of the box and have already ruled out 8; the red cell is the only place 8 can still go."
+              }
+            },
+            {
+              "type": "image",
+              "file": "hidden-single-after.jpg",
+              "caption": {
+                "zh": "8 落位之后，同一行、同一列、同一宫里的候选随之减少。",
+                "en": "With 8 placed, candidates across its row, column and box drop by one."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "隐性唯一数经常出现在一行的末端或一宫的边角，因为那里被笼的形状切得最碎。",
+              "en": "Hidden singles often hide at the end of a row or the corner of a box, where cage shapes leave the fewest options."
+            }
+          ]
+        },
+        {
+          "id": "rule-45",
+          "badge": {
+            "zh": "规则",
+            "en": "Rule"
+          },
+          "title": {
+            "zh": "45 法则",
+            "en": "Rule of 45"
+          },
+          "summary": {
+            "zh": "一行、一列、一宫的数字总和固定。当笼盖住除一格以外的全部格子时，剩下那格可以直接算出来。",
+            "en": "A row, column or box always sums to a fixed total. When cages cover all but one cell, that cell can be computed directly."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "这是规则，不是技巧",
+              "en": "A rule, not a technique"
+            },
+            {
+              "type": "text",
+              "zh": "9 宫标准盘里每行、每列、每宫的九个数字之和都是 45，这是题目定义决定的，不需要任何推理。所以它属于规则——知道就行，不算解题技巧。",
+              "en": "On a standard 9x9 board every row, column and box sums to 45. That follows from the definition of the puzzle, not from any reasoning, so it is a rule rather than a technique."
+            },
+            {
+              "type": "image",
+              "file": "rule-45-before.jpg",
+              "caption": {
+                "zh": "这一行里，蓝框的笼全部落在本行内，和为 43；红框那一格就是 45 − 43 = 2。",
+                "en": "Every blue cage lies entirely inside this row and they add up to 43, so the red cell is 45 − 43 = 2."
+              }
+            },
+            {
+              "type": "image",
+              "file": "rule-45-after.jpg",
+              "caption": {
+                "zh": "2 落位之后，它所在的笼也跟着收紧。",
+                "en": "With 2 placed, its own cage tightens too."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "只有整个笼都在这一行、列、宫里才能算进去；跨出去的笼要另找办法。",
+              "en": "Only cages that sit completely inside the region count; a cage that spills out cannot be used here."
+            }
+          ]
+        },
+        {
+          "id": "innie-single",
+          "badge": {
+            "zh": "规则",
+            "en": "Rule"
+          },
+          "title": {
+            "zh": "内格（单格）",
+            "en": "Single innie"
+          },
+          "summary": {
+            "zh": "把 45 法则从一行扩展到相邻几行或几列，落在区域内部的那一格同样可以直接算出来。",
+            "en": "Extending the rule of 45 to several adjacent rows or columns, the one cell left inside the region can still be computed."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "相邻两列加起来是 90，三列是 135。区域内部的格子由完全落在区域内的笼覆盖，跨出边界的笼则留下一格在区域里——这一格就是内格。",
+              "en": "Two adjacent columns add up to 90, three to 135. Cells inside the region are covered by cages lying wholly within it, while a cage crossing the border leaves one cell behind inside — that cell is the innie."
+            },
+            {
+              "type": "image",
+              "file": "innie-single-before.jpg",
+              "caption": {
+                "zh": "蓝框的两列内部，笼的和加起来是 85；红框是唯一跨在边界上的笼留在区域里的那一格，90 − 85 = 5。",
+                "en": "Inside the two blue columns the cages add up to 85; the red cell is the only one a crossing cage left inside the region, so 90 − 85 = 5."
+              }
+            },
+            {
+              "type": "image",
+              "file": "innie-single-after.jpg",
+              "caption": {
+                "zh": "5 落位之后，跨界的那个笼少了一个未知数。",
+                "en": "With 5 placed, the crossing cage has one fewer unknown."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "内格和 45 法则本质相同，只是把区域从一行扩大到多行或多列。",
+              "en": "An innie is the same idea as the rule of 45, just widening the region from one line to several."
+            }
+          ]
+        },
+        {
+          "id": "outie-single",
+          "badge": {
+            "zh": "规则",
+            "en": "Rule"
+          },
+          "title": {
+            "zh": "外格（单格）",
+            "en": "Single outie"
+          },
+          "summary": {
+            "zh": "跨出区域的那一格，用笼的和减去区域内部应得的部分，同样可以直接算出来。",
+            "en": "The one cell poking out of a region can be computed from the cage sum minus what the region must hold."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "如果只有一个笼跨过区域边界，那么这个笼留在区域里的部分之和是确定的，伸出去的那一格就等于笼的和减去这部分。",
+              "en": "When exactly one cage crosses the region border, the part of it inside the region has a known sum, so the cell sticking out is the cage sum minus that part."
+            },
+            {
+              "type": "image",
+              "file": "outie-single-before.jpg",
+              "caption": {
+                "zh": "跨界的笼和为 24，它留在区域内的那部分必须是 20，所以红框伸出去的那一格是 24 − 20 = 4。",
+                "en": "The crossing cage sums to 24 and its part inside the region must be 20, so the red cell sticking out is 24 − 20 = 4."
+              }
+            },
+            {
+              "type": "image",
+              "file": "outie-single-after.jpg",
+              "caption": {
+                "zh": "4 落位之后，笼剩下的部分只剩下一个未知数。",
+                "en": "With 4 placed, only one unknown is left in that cage."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "内格看区域里多出来的那格，外格看区域外多出来的那格，两者是同一枚硬币的两面。",
+              "en": "An innie is the extra cell inside a region, an outie the extra cell outside it — two sides of the same coin."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "advanced",
+      "title": {
+        "zh": "高级",
+        "en": "Advanced"
+      },
+      "subtitle": {
+        "zh": "当唯一余数和隐性唯一数都用尽时，靠候选结构与笼的算术继续推进。",
+        "en": "Once singles run out, candidate structures and cage arithmetic keep the board moving."
+      },
+      "strategies": [
+        {
+          "id": "pointing-pair",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "指向数对",
+            "en": "Pointing pair"
+          },
+          "summary": {
+            "zh": "一个宫里某个数字的候选全都落在同一行或同一列时，这个数字在这一行、列的其他格子里可以删掉。",
+            "en": "When every candidate for a digit in a box lies on one row or column, that digit can be removed from the rest of that line."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "看一个宫，问：某个数字在这个宫里还能放在哪几格？如果这些格子恰好排成一条直线，那么这个数字一定落在这条直线上，直线上宫外的格子都不能再放它。",
+              "en": "Look at a box and ask where a digit can still go. If those cells all line up on one row or column, the digit must sit on that line, so no other cell of the line outside the box can take it."
+            },
+            {
+              "type": "image",
+              "file": "pointing-pair-before.jpg",
+              "caption": {
+                "zh": "红框是这个宫里所有还能放 9 的格子，它们排成一行；蓝框和橙框是这一行里宫外的格子，9 都可以删掉。",
+                "en": "The red cells are every place 9 can go in this box and they sit on one row; the blue and orange cells are the rest of that row outside the box, and 9 can be cleared from all of them."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "两个格子排成一线叫指向数对，三个叫指向三链，逻辑完全一样。",
+              "en": "Two cells on a line make a pointing pair, three a pointing triple — the logic is identical."
+            }
+          ]
+        },
+        {
+          "id": "box-line",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "区块排除",
+            "en": "Box-line reduction"
+          },
+          "summary": {
+            "zh": "一行或一列里某个数字的候选全都落在同一个宫时，这个数字在该宫的其他格子里可以删掉。",
+            "en": "When every candidate for a digit on a row or column lies in one box, that digit can be removed from the rest of the box."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "这是指向数对的镜像。指向数对是宫里排成一线，区块排除是一行里挤进一个宫。方向相反，结论一样：这个数字被锁在两者相交的那一小块里。",
+              "en": "The mirror image of a pointing pair. A pointing pair is a box lining up on a line; a box-line reduction is a line squeezed into a box. Opposite direction, same conclusion: the digit is locked into the overlap."
+            },
+            {
+              "type": "image",
+              "file": "box-line-before.jpg",
+              "caption": {
+                "zh": "红框是这一行里所有还能放 1 的格子，它们全都落在这个宫里；橙框是同一宫里不在这行上的格子，1 可以删掉。",
+                "en": "The red cells are every place 1 can go on this row and they all fall in one box; the orange cells are the rest of that box, and 1 can be cleared from them."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "这两条合称交集排除。判断方向很简单：候选锁在宫里就是指向，锁在线上就是区块排除。",
+              "en": "Together these are called intersection removal. The direction is easy to read: candidates locked by a box point along a line, candidates locked by a line clear a box."
+            }
+          ]
+        },
+        {
+          "id": "naked-pair",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "显性数对",
+            "en": "Naked pair"
+          },
+          "summary": {
+            "zh": "同一区域里两格的候选完全相同且只有两个数字时，这两个数字被这两格占住，区域内其余格子可以删掉它们。",
+            "en": "When two cells in a region share exactly the same two candidates, those digits are locked into them and can be removed from the rest of the region."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "在一行、一列或一宫里找两格，它们的候选集合一模一样，且都只有两个数字。不管这两格最后怎么分配，这两个数字都不会跑到区域里的其他格子去。",
+              "en": "Find two cells in a row, column or box whose candidate sets are identical and contain exactly two digits. However those two cells end up split, neither digit can appear anywhere else in the region."
+            },
+            {
+              "type": "image",
+              "file": "naked-pair-before.jpg",
+              "caption": {
+                "zh": "红框的两格候选都是 1 和 3；橙框是同一区域里其余还能放 1 或 3 的格子，它们都可以删掉这两个候选。",
+                "en": "Both red cells hold only 1 and 3; the orange cells are the rest of the region that still allowed 1 or 3, and both can be cleared."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "数对的价值不在于立刻填出数字，而在于替别的格子腾出空间——腾出来的空格往往会变成新的唯一余数。",
+              "en": "A pair rarely fills anything itself. Its value is the room it frees elsewhere, which often turns into a fresh naked single."
+            }
+          ]
+        },
+        {
+          "id": "hidden-pair",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "隐性数对",
+            "en": "Hidden pair"
+          },
+          "summary": {
+            "zh": "两个数字在同一区域里都只能放在同样的两格时，这两格就只可能填这两个数字，其他候选可以删掉。",
+            "en": "When two digits in a region can only go in the same two cells, those cells hold nothing else and their other candidates can be removed."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "和显性数对相反：显性数对看两格的候选相同，隐性数对看两个数字的去处相同。如果数字 2 和 4 在这一宫里都只能落在同样的两格，那么这两格就容不下别的数字。",
+              "en": "The opposite of a naked pair: a naked pair compares two cells' candidates, a hidden pair compares two digits' destinations. If 2 and 4 can each only go in the same two cells of this box, those cells cannot hold anything else."
+            },
+            {
+              "type": "image",
+              "file": "hidden-pair-before.jpg",
+              "caption": {
+                "zh": "2 和 4 在这个区域里都只能落在红框这两格；这两格里其他的候选数字都可以删掉。",
+                "en": "Both 2 and 4 can only go in the two red cells of this region; every other candidate in those cells can be cleared."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "隐性数对比显性数对难发现得多，因为那两格里往往挤满了候选数字。标记得越完整，越容易看出来。",
+              "en": "Hidden pairs are much harder to spot than naked ones, because the two cells are usually crowded with candidates. The fuller your pencil marks, the easier they are to see."
+            }
+          ]
+        },
+        {
+          "id": "naked-triple",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "显性三链数",
+            "en": "Naked triple"
+          },
+          "summary": {
+            "zh": "同一行、列或宫里，三个格子的候选合起来只有三个数字，这三个数字就不能再出现在这一单元的其他格子里。",
+            "en": "When three cells in a row, column or box hold only three digits between them, those digits leave every other cell of that unit."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "数对只能锁定两个数字，三链数是它的升级版。只要三个格子的候选并集正好是三个数字（每格可以只含其中两个），这三个数字就一定落在这三格里，单元中其他格子里的这些候选全部作废。",
+              "en": "A pair locks two digits; a triple is the same idea with three. If the candidates of three cells add up to exactly three digits — each cell may hold only two of them — those digits must sit in those three cells, so every other cell of the unit loses them."
+            },
+            {
+              "type": "image",
+              "file": "naked-triple-before.jpg",
+              "caption": {
+                "zh": "第 7 行红色三格的候选分别是 {4,8}、{2,4}、{2,8}，并集只有 2、4、8。于是这一行其他格子里的 8（橙色）全部删掉。",
+                "en": "The three red cells in row 7 hold {4,8}, {2,4} and {2,8} — only 2, 4 and 8 between them. Every other 8 in that row (orange) goes."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "三链数在实际题目里比数对更常见，因为三格的候选不必完全相同。找的时候先看候选最少的格子，再看它们能不能凑出刚好三个数字。",
+              "en": "Triples turn up more often than pairs in real puzzles because the three cells need not share identical candidates. Start with the cells that have the fewest candidates and check whether they add up to exactly three digits."
+            }
+          ]
+        },
+        {
+          "id": "hidden-triple",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "隐性三链数",
+            "en": "Hidden triple"
+          },
+          "summary": {
+            "zh": "某个单元里，三个数字只出现在同样的三个格子中，那么这三格除了这三个数字以外的候选全部删掉。",
+            "en": "If three digits of a unit appear in exactly the same three cells, those cells lose every other candidate."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "先数每个数字在单元里还能放在哪几格。如果有三个数字的可选位置完全相同，且一共只有三格，这三格就被这三个数字占满，其他候选一律删除。",
+              "en": "Count where each digit can still go inside the unit. When three digits share exactly the same three cells, those cells are filled by those digits alone and everything else is removed."
+            },
+            {
+              "type": "image",
+              "file": "hidden-triple-before.jpg",
+              "caption": {
+                "zh": "第 9 列里，数字 1、2、3 只出现在红色三格中，所以这三格里的其他候选（橙色）全部删掉。",
+                "en": "In column 9 the digits 1, 2 and 3 appear only in the three red cells, so every other candidate in those cells (orange) is removed."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "隐性三链数比显性三链数难认，因为格子里往往塞满了候选。盯住“某个数字只有两三格可放”这种线索，比逐格检查更快。",
+              "en": "Hidden triples are harder to spot than naked ones because the cells are usually full of candidates. Watching for digits with only two or three positions is faster than scanning cell by cell."
+            }
+          ]
+        },
+        {
+          "id": "captured-candidates",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "笼必含数字",
+            "en": "Captured candidates"
+          },
+          "summary": {
+            "zh": "如果一个笼的所有可行组合都包含某个数字，那它一定在这个笼里，可以从笼所在的行、列、宫的其他格子中删掉。",
+            "en": "If every surviving combination of a cage contains a digit, that digit must sit inside the cage and can be removed from the rest of the region."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "列出笼的所有可行组合。如果某个数字出现在每一个组合里，它就一定落在这个笼中。当笼完全位于某一行、列或宫之内时，这个数字也一定落在该区域里，于是笼以外的格子都不能再放它。",
+              "en": "List the cage's surviving combinations. A digit present in every one of them must appear inside the cage. When the cage lies entirely within a row, column or box, that digit is locked into the region, so no other cell in it can take it."
+            },
+            {
+              "type": "image",
+              "file": "captured-candidates-before.jpg",
+              "caption": {
+                "zh": "红框的笼在所有可行组合里都含有 8，因此同一区域中笼以外的橙框格子可以删掉候选 8。",
+                "en": "Every surviving combination of the red cage contains 8, so the orange cells outside it in the same region can drop 8."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "这条常常出现在三格笼上：三格和 6 只能是 1+2+3，于是 1、2、3 都必在这个笼里。",
+              "en": "This shows up constantly on three-cell cages: three cells summing to 6 can only be 1+2+3, so 1, 2 and 3 are all locked inside."
+            }
+          ]
+        },
+        {
+          "id": "pointing-cage",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "指向笼",
+            "en": "Pointing cage"
+          },
+          "summary": {
+            "zh": "笼必含数字的加强版：即使笼本身跨出区域，只要笼里能放该数字的格子全在一条线上，就可以沿这条线删候选。",
+            "en": "A stronger form of captured candidates: even when the cage spills out of the region, if every cell of it that can hold the digit lies on one line, candidates can be cleared along that line."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "笼不必完全落在一个区域里。只要这个数字在笼里能放的位置恰好排成一行、一列或一宫，它就被锁在这条线上，线上笼外的格子可以删掉它。弯折的笼最容易出现这种情况。",
+              "en": "The cage does not have to sit inside one region. As long as every position where the digit could go inside the cage lines up on a row, column or box, the digit is locked on that line and can be cleared outside the cage. Dog-leg cages produce this most often."
+            },
+            {
+              "type": "image",
+              "file": "pointing-cage-before.jpg",
+              "caption": {
+                "zh": "红框是这个笼里还能放 3 的所有格子，它们落在同一行；橙框是这一行里笼外的格子，3 可以删掉。",
+                "en": "The red cells are every place 3 can still go inside this cage and they fall on one row; the orange cells are the rest of that row outside the cage, and 3 can be cleared."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "这条和指向数对是同一个思路，区别只是把宫换成了笼。",
+              "en": "This is the same idea as a pointing pair, with a cage standing in for the box."
+            }
+          ]
+        },
+        {
+          "id": "cage-splitting",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "笼拆分",
+            "en": "Cage splitting"
+          },
+          "summary": {
+            "zh": "一个笼被区域边界切开时，落在区域内的部分和伸出去的部分都能算出各自的和，笼就等于被拆成了两个。",
+            "en": "When a cage straddles a region border, both the part inside and the part outside get a known sum, effectively splitting the cage in two."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "找一组相邻的行或列，看有没有唯一一个笼跨过它的边界。区域内部其余的笼加起来是已知的，区域总数减去它们，就得到这个笼落在区域内的部分之和；再用笼的和减去它，伸出去那部分也定了。",
+              "en": "Take a group of adjacent rows or columns and look for a single cage crossing its border. The other cages inside add up to a known total; the region total minus them gives the part of that cage lying inside, and the cage sum minus that fixes the part outside."
+            },
+            {
+              "type": "image",
+              "file": "cage-splitting-before.jpg",
+              "caption": {
+                "zh": "红框和蓝框原本属于同一个和为 37 的笼。区域内部其余笼的和是 80，两列总数 90，所以红框部分和为 10，蓝框部分和为 27——两半各自的候选都随之收紧。",
+                "en": "The red and blue cells belong to one cage summing to 37. The other cages inside add up to 80 and two columns total 90, so the red part sums to 10 and the blue part to 27 — each half tightens on its own."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "笼拆分很少直接填出数字，但配合组合表能一次砍掉一大堆候选。它常常还会在别的方向留下一个新的内格或外格。",
+              "en": "Cage splitting rarely fills a cell outright, but with the combination table it removes a lot of candidates at once, and it often leaves a fresh innie or outie elsewhere."
+            }
+          ]
+        },
+        {
+          "id": "innie-outie-pair",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "一内一外",
+            "en": "One innie and one outie"
+          },
+          "summary": {
+            "zh": "一个笼只伸进区域一格，另一个笼只伸出区域一格。两格各自的值算不出来，但它们的差是固定的。",
+            "en": "One cage pokes a single cell into a region while another pokes a single cell out. Neither value is known, but their difference is."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "取一组完整的行、列或宫作为区域。把完全落在区域内的笼的和加起来记作 F，伸出区域那一格所在的笼的和记作 C，区域总数记作 T。区域里多算了外格、少算了内格，所以 外格 − 内格 = F + C − T。",
+              "en": "Take a block of whole rows, columns or boxes. Let F be the sum of the cages lying completely inside, C the clue of the cage that pokes out, and T the block total. The block over-counts the outie and misses the innie, so outie − innie = F + C − T."
+            },
+            {
+              "type": "image",
+              "file": "innie-outie-pair-before.jpg",
+              "caption": {
+                "zh": "左下宫中，红色内格的候选是 {1,2,4,5,6}，蓝色外格的候选是 {1,3,4,5,7}。宫内笼和 25、外格所在笼和 16、宫总数 45，所以 外格 − 内格 = 25 + 16 − 45 = −4，也就是 内格 = 外格 + 4。配对之后红框只剩 5、蓝框只剩 1，橙色为被删掉的候选。",
+                "en": "In the bottom-left box the red innie holds {1,2,4,5,6} and the blue outie {1,3,4,5,7}. The cages inside add up to 25, the outie's cage to 16 and the box totals 45, so outie − innie = 25 + 16 − 45 = −4, i.e. innie = outie + 4. Pairing them up leaves 5 in the red cell and 1 in the blue one; orange marks the removed candidates."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "这两格通常不在同一行、列或宫，本来毫无关系；一旦知道差值就被绑在一起。配对时只要一格缺少对应的候选，另一格的候选也一起作废。",
+              "en": "The two cells usually share no row, column or box, so they start out unrelated; the known difference ties them together. If one cell has no partner for a candidate, that candidate dies in the other cell too."
+            }
+          ]
+        },
+        {
+          "id": "innies-outies",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "内外格（多格）",
+            "en": "Innies and outies"
+          },
+          "summary": {
+            "zh": "好几个笼同时跨过区域边界时，落在区域内的那些格子加起来仍然是一个确定的数，可以当成一个新笼来用。",
+            "en": "When several cages cross a region border at once, the cells they leave inside still add up to a fixed total and can be treated as a new cage."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "只要一个笼跨出区域，它留在区域里的格子就是内格，伸出去的格子就是外格。即使有多个笼同时跨界，所有内格加起来的和也是确定的：区域总数减去完全落在区域内的笼的和。",
+              "en": "Any cage crossing the border leaves cells inside the region as innies and cells outside as outies. Even with several crossing cages, all the innies together have a known sum: the region total minus the cages lying wholly inside."
+            },
+            {
+              "type": "image",
+              "file": "innies-outies-before.jpg",
+              "caption": {
+                "zh": "红框是几个跨界笼留在区域内的格子，它们加起来必须是 12；这个和限制了每格能填什么，橙框的格子因此少了一些候选。",
+                "en": "The red cells are what the crossing cages left inside the region and they must add up to 12; that total restricts each cell, which is why the orange cells lost candidates."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "关键区别：同一个笼里的数字互不相同，但不同笼之间可以重复。所以算内格的组合时不能套用笼的组合表。",
+              "en": "The key distinction: digits inside one cage are all different, but two different cages may repeat a digit. So you cannot use the cage combination table when working out innie candidates."
+            }
+          ]
+        },
+        {
+          "id": "cage-compare",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "笼比较",
+            "en": "Cage comparison"
+          },
+          "summary": {
+            "zh": "两个互相看得见的笼不能共用任何数字。如果某个组合会让另一个笼无解，这个组合就可以直接排除。",
+            "en": "Two cages that see each other completely cannot share a digit. A combination that leaves the other cage with no solution can be ruled out."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "找两个笼，要求第一个笼的每一格都同时看得见第二个笼的每一格——同一行、同一列或同一宫。这样两个笼之间不可能出现重复数字。",
+              "en": "Find two cages where every cell of the first sees every cell of the second — same row, column or box. Then no digit can appear in both."
+            },
+            {
+              "type": "text",
+              "zh": "接着逐个试第一个笼的组合：如果采用某个组合后，第二个笼的所有组合都被堵死，那这个组合就不可能成立，可以从第一个笼里排除。",
+              "en": "Then test the first cage's combinations one by one: if choosing one leaves every combination of the second cage blocked, that combination is impossible and can be dropped."
+            },
+            {
+              "type": "image",
+              "file": "cage-compare-before.jpg",
+              "caption": {
+                "zh": "红框和蓝框是两个互相看得见的笼。红框的 7 种组合里有 2 种会让蓝框无解，因此红框里的格子少了一批候选。",
+                "en": "The red and blue cages see each other completely. Two of the red cage's seven combinations would starve the blue one, so the red cells lose a batch of candidates."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "这条最常见于两个两格笼或同一宫里的两个笼。它不一定填出数字，但常常是打开僵局的那一步。",
+              "en": "This shows up most often on two two-cell cages or two cages in one box. It does not always fill a digit, but it is frequently the move that breaks a deadlock."
+            }
+          ]
+        },
+        {
+          "id": "parity",
+          "badge": {
+            "zh": "策略",
+            "en": "Technique"
+          },
+          "title": {
+            "zh": "奇偶法则",
+            "en": "Rule of parity"
+          },
+          "summary": {
+            "zh": "区域总和的奇偶性是已知的。当区域内除了一小块之外，所有笼和跨边界笼的奇偶都能确定时，剩下的那一块奇偶也就定了。",
+            "en": "A block's total has a known parity. When every cage and cage fragment inside it has a known parity except one, that last piece is pinned to odd or even."
+          },
+          "blocks": [
+            {
+              "type": "heading",
+              "zh": "怎么判断",
+              "en": "How to spot it"
+            },
+            {
+              "type": "text",
+              "zh": "一行、一列、一宫的总和是 45（奇数），两个则是 90（偶数），以此类推。完全落在区域内的笼，奇偶就是它的和的奇偶；跨边界笼在区域内的部分，如果每格的候选都是同一种奇偶，这一块的奇偶也是已知的。只剩一块未知时，用区域总和的奇偶减去已知部分的奇偶，就能定出它。",
+              "en": "A row, column or box totals 45 (odd); two of them total 90 (even), and so on. A cage lying completely inside has the parity of its clue. A crossing cage's inside part has a known parity when every candidate in it is odd, or every one is even. Once a single piece is left, the block total minus the known pieces fixes its parity."
+            },
+            {
+              "type": "image",
+              "file": "parity-before.jpg",
+              "caption": {
+                "zh": "第一列总和 45 是奇数。列内各笼与跨边界笼的奇偶都已确定，只剩左上角红框那一格未知，候选为 {2,3,5,6}，因此它必须是奇数——偶数候选 2 和 6（橙色）删掉。",
+                "en": "Column 1 totals 45, which is odd. Every cage and crossing cage in it has a known parity except the red cell in the top-left corner, whose candidates are {2,3,5,6}; it must therefore be odd, so the even candidates 2 and 6 (orange) go."
+              }
+            },
+            {
+              "type": "tip",
+              "zh": "奇偶法则不给出具体数字，只告诉你奇数还是偶数，所以在候选很杂的格子上最有用。它常常出现在其他技巧都卡住的时候。",
+              "en": "Parity never names a digit, it only says odd or even, which makes it most useful on cells with a mixed candidate set. It tends to show up once everything else has stalled."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

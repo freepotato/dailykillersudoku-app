@@ -150,6 +150,32 @@ struct FetchedPuzzle {
     let stats: PuzzleStats?
 }
 
+// Difficulty buckets used by the statistics screen. The site's scale is 1-10;
+// these four bands keep the average-time rows readable.
+enum DifficultyBand: Int, CaseIterable, Identifiable {
+    case easy = 0, medium, hard, expert
+
+    var id: Int { rawValue }
+
+    static func band(for difficulty: Int) -> DifficultyBand? {
+        switch difficulty {
+        case 1...4: return .easy
+        case 5...6: return .medium
+        case 7...9: return .hard
+        case 10: return .expert
+        default: return nil
+        }
+    }
+}
+
+struct SolveStats: Equatable {
+    var completed: Int
+    var attempted: Int
+    // Average finishing time in seconds per band; nil means nothing finished
+    // at that band yet, which the UI renders as "no record".
+    var averageSeconds: [DifficultyBand: Int?]
+}
+
 // Enumerates killer-cage combinations: distinct digits 1...maxDigit of a given
 // count that add up to a sum. Mirrors the website's DKS.Combinations runner.
 enum Combinations {

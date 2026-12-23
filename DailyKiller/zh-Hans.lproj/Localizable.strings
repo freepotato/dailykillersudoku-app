@@ -12,8 +12,6 @@
 "Search stored puzzles by number or date" = "按题号或日期搜索已存题目";
 "Search puzzles or enter a number" = "搜索谜题或输入题号";
 "%ld stored" = "已存 %ld 道";
-"%ld completed" = "已完成 %ld 道";
-"Finished on this device" = "本机完成的谜题";
 "Today's Puzzles" = "今日谜题";
 "Recent" = "最近";
 "No recent puzzles yet" = "还没有最近记录";
@@ -91,3 +89,17 @@
 "Puzzle not found on the website." = "网站上找不到这道题目。";
 "Website returned HTTP %ld." = "网站返回 HTTP %ld。";
 "The website puzzle format could not be read." = "无法解析网站的题目格式。";
+
+/* Menu, statistics, strategies, about */
+"Statistics" = "统计数据";
+"Strategies" = "策略";
+"About" = "关于";
+"Puzzles for %@" = "%@ 的题目";
+"Attempted" = "已尝试";
+"Average finishing time" = "平均完成用时";
+"Difficulty 1–4" = "1–4 级";
+"Difficulty 5–6" = "5–6 级";
+"Difficulty 7–9" = "7–9 级";
+"Difficulty 10" = "10 级";
+"No record yet" = "暂无记录";
+"Strategies could not be loaded." = "策略内容加载失败。";

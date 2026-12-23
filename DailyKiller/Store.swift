@@ -12,6 +12,10 @@ final class Store {
         try execute("CREATE TABLE IF NOT EXISTS puzzles (id INTEGER PRIMARY KEY, date TEXT NOT NULL, difficulty INTEGER NOT NULL, board BLOB NOT NULL, solution BLOB NOT NULL)")
         try execute("CREATE TABLE IF NOT EXISTS progress (id INTEGER PRIMARY KEY, data BLOB NOT NULL, completed INTEGER NOT NULL, updated INTEGER NOT NULL)")
         try execute("CREATE TABLE IF NOT EXISTS site_stats (id INTEGER PRIMARY KEY, attempted INTEGER NOT NULL, solved INTEGER NOT NULL, no_hints INTEGER NOT NULL, updated INTEGER NOT NULL, avg_minutes INTEGER)")
+        // Per-puzzle solving clock. Kept in its own table so checkpointing the
+        // timer never rewrites the progress blob, and so the statistics screen
+        // can average finished times without decoding any board.
+        try execute("CREATE TABLE IF NOT EXISTS clock (id INTEGER PRIMARY KEY, seconds INTEGER NOT NULL)")
         try migrate()
     }
     // Lightweight additive migrations for pre-existing on-disk databases.
@@ -109,6 +113,49 @@ final class Store {
         try statement("SELECT id,completed FROM progress ORDER BY updated DESC LIMIT 1") { s in
             sqlite3_step(s) == SQLITE_ROW && sqlite3_column_int(s, 1) == 0 ? Int(sqlite3_column_int64(s, 0)) : nil
         }
+    }
+    // MARK: solving clock
+    func setClock(_ seconds: Int, id: Int) throws {
+        try statement("INSERT OR REPLACE INTO clock VALUES (?,?)") { s in
+            sqlite3_bind_int64(s, 1, Int64(id))
+            sqlite3_bind_int64(s, 2, Int64(max(0, seconds)))
+            try done(s)
+        }
+    }
+    func clock(_ id: Int) throws -> Int? {
+        try statement("SELECT seconds FROM clock WHERE id=?") { s in
+            sqlite3_bind_int64(s, 1, Int64(id))
+            guard sqlite3_step(s) == SQLITE_ROW else { return nil }
+            return Int(sqlite3_column_int64(s, 0))
+        }
+    }
+    // Solved / attempted counts plus the average finishing time per difficulty
+    // band. Bands follow the app's own difficulty scale: 1-4 easy, 5-6 medium,
+    // 7-9 hard, 10 expert.
+    func solveStats() throws -> SolveStats {
+        var attempted = 0, completed = 0
+        try statement("SELECT COUNT(*), COALESCE(SUM(completed),0) FROM progress") { s in
+            _ = sqlite3_step(s)
+            attempted = Int(sqlite3_column_int64(s, 0))
+            completed = Int(sqlite3_column_int64(s, 1))
+        }
+        var totals = [Int](repeating: 0, count: DifficultyBand.allCases.count)
+        var counts = [Int](repeating: 0, count: DifficultyBand.allCases.count)
+        try statement("SELECT p.difficulty, c.seconds FROM progress g JOIN puzzles p ON p.id=g.id JOIN clock c ON c.id=g.id WHERE g.completed=1 AND c.seconds>0") { s in
+            while sqlite3_step(s) == SQLITE_ROW {
+                let difficulty = Int(sqlite3_column_int(s, 0))
+                let seconds = Int(sqlite3_column_int64(s, 1))
+                guard let band = DifficultyBand.band(for: difficulty) else { continue }
+                totals[band.rawValue] += seconds
+                counts[band.rawValue] += 1
+            }
+        }
+        var averages: [DifficultyBand: Int?] = [:]
+        for band in DifficultyBand.allCases {
+            let n = counts[band.rawValue]
+            averages[band] = n == 0 ? nil : totals[band.rawValue] / n
+        }
+        return SolveStats(completed: completed, attempted: attempted, averageSeconds: averages)
     }
     func count() throws -> Int {
         try statement("SELECT COUNT(*) FROM puzzles") { s in

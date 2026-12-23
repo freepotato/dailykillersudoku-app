@@ -12,8 +12,6 @@
 "Search stored puzzles by number or date" = "Search stored puzzles by number or date";
 "Search puzzles or enter a number" = "Search puzzles or enter a number";
 "%ld stored" = "%ld stored";
-"%ld completed" = "%ld completed";
-"Finished on this device" = "Finished on this device";
 "Today's Puzzles" = "Today's Puzzles";
 "Recent" = "Recent";
 "No recent puzzles yet" = "No recent puzzles yet";
@@ -91,3 +89,17 @@
 "Puzzle not found on the website." = "Puzzle not found on the website.";
 "Website returned HTTP %ld." = "Website returned HTTP %ld.";
 "The website puzzle format could not be read." = "The website puzzle format could not be read.";
+
+/* Menu, statistics, strategies, about */
+"Statistics" = "Statistics";
+"Strategies" = "Strategies";
+"About" = "About";
+"Puzzles for %@" = "Puzzles for %@";
+"Attempted" = "Attempted";
+"Average finishing time" = "Average finishing time";
+"Difficulty 1–4" = "Difficulty 1–4";
+"Difficulty 5–6" = "Difficulty 5–6";
+"Difficulty 7–9" = "Difficulty 7–9";
+"Difficulty 10" = "Difficulty 10";
+"No record yet" = "No record yet";
+"Strategies could not be loaded." = "Strategies could not be loaded.";
