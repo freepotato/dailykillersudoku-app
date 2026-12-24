@@ -33,7 +33,7 @@ struct PadKeyPressStyle: ButtonStyle {
 
 @main
 struct DailyKillerApp: App {
-    @StateObject private var library = Library()
+    @StateObject private var library: Library
 
     init() {
         // The Delius face is used for player-entered digits and pencil marks.
@@ -41,7 +41,13 @@ struct DailyKillerApp: App {
         if let url = Bundle.main.url(forResource: "Delius-Regular", withExtension: "ttf") {
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         }
-        BackgroundSync.register(lib: library)
+        // Create the single Library instance up front and hand the same object
+        // to both StateObject and BackgroundSync. Reading `library` in init()
+        // before SwiftUI installs the StateObject would instantiate a second,
+        // throwaway Library and leave background sync pointing at it.
+        let lib = Library()
+        _library = StateObject(wrappedValue: lib)
+        BackgroundSync.register(lib: lib)
         BackgroundSync.schedule()
     }
 
@@ -247,6 +253,7 @@ struct HomeView: View {
             .foregroundStyle(palette.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 10)
+            .id("recentHeader")
     }
 
     @ViewBuilder private var recentContent: some View {
@@ -652,9 +659,15 @@ struct RecentPreviewCard: View {
     let palette: Palette
     let row: PuzzleRow
     let paused: Bool
+    @State private var thumbnail: UIImage?
 
     private let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
     private let boardShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+    private var cacheKey: String {
+        guard let puzzle = row.puzzle, let progress = row.savedProgress else { return "" }
+        return BoardThumbnail.key(puzzle: puzzle, progress: progress, dark: palette.dark)
+    }
 
     var body: some View {
         NavigationLink(value: row.id) {
@@ -783,18 +796,33 @@ struct RecentPreviewCard: View {
 
     @ViewBuilder private var boardPreview: some View {
         if let puzzle = row.puzzle, let progress = row.savedProgress {
-            SudokuBoard(puzzle: puzzle,
-                        progress: progress,
-                        selected: [],
-                        palette: palette,
-                        select: { _, _ in })
-                .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .clipShape(boardShape)
-                .overlay { boardShape.stroke(palette.ink.opacity(0.10), lineWidth: 1) }
-                // Display only: every tap belongs to the enclosing card link.
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            Group {
+                if let thumbnail {
+                    Image(uiImage: thumbnail)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    boardShape.fill(palette.boardPaper)
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .clipShape(boardShape)
+            .overlay { boardShape.stroke(palette.ink.opacity(0.10), lineWidth: 1) }
+            // Display only: every tap belongs to the enclosing card link.
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task(id: cacheKey) {
+                guard !cacheKey.isEmpty else { return }
+                // Cached hits paint synchronously; a miss yields one frame so
+                // the home list can settle before offscreen rendering.
+                if let hit = BoardThumbnail.cached(puzzle: puzzle, progress: progress, dark: palette.dark) {
+                    thumbnail = hit
+                } else {
+                    await Task.yield()
+                    thumbnail = BoardThumbnail.image(puzzle: puzzle, progress: progress, dark: palette.dark)
+                }
+            }
         } else {
             boardShape
                 .fill(palette.boardPaper)
@@ -856,7 +884,9 @@ struct PuzzleScreen: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { timerControl }
         }
-        .task { await lib.open(id) }
+        .task {
+            await lib.open(id)
+        }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         // Leaving via the native back button or the left-edge swipe restores
         // the idle timer. Library only tears down the session when this screen
@@ -877,9 +907,9 @@ struct PuzzleScreen: View {
         }
         .alert(Loc.string("Hint"), isPresented: $confirmHint) {
             Button(Loc.string("Cancel"), role: .cancel) {}
-            Button(Loc.string("Show answer")) { lib.hint() }
+            Button(Loc.string("Show hint")) { lib.hint() }
         } message: {
-            Text(Loc.string("The next unsolved cell will be filled in."))
+            Text(Loc.string("The next step is chosen the way a solver would, and the technique is explained."))
         }
     }
 
@@ -887,26 +917,39 @@ struct PuzzleScreen: View {
         GeometryReader { geo in
             let dockHeight = min(max(geo.size.width * 0.60, 196), geo.size.height * 0.52)
             let topHeight = geo.size.height - dockHeight
-            let side = max(160, min(geo.size.width - 24, 640, topHeight - 12))
+            // The hint card gets its own strip above the board instead of
+            // covering it, so the cells it talks about stay visible.
+            let cardHeight: CGFloat = lib.hintStep.map { $0.chain.isEmpty ? 92 : 132 } ?? 0
+            let side = max(160, min(geo.size.width - 24, 640, topHeight - 12 - cardHeight))
             VStack(spacing: 0) {
+                if let step = lib.hintStep {
+                    hintCard(step)
+                        .frame(height: cardHeight)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 6)
+                        .padding(.bottom, 6)
+                }
                 ZStack {
                     SudokuBoard(puzzle: puzzle,
                                 progress: lib.progress,
                                 selected: lib.selected,
                                 wrongCells: lib.wrongCells,
+                                hintCells: lib.hintCells,
+                                hintTarget: lib.hintStep?.cell,
                                 palette: palette) { i, extend in
                         lib.select(i, extending: extend)
                     }
                     .frame(width: side, height: side)
+                    // The solved board is display-only, and pause hides it —
+                    // but the overlay stacked on top keeps its own Resume
+                    // button tappable, so the freeze applies to the board only.
+                    .allowsHitTesting(!lib.timerPaused && !lib.progress.completed)
 
                     if lib.timerPaused {
                         pausedOverlay.frame(width: side, height: side)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // The solved board is display-only; pause blocks the board too
-                // (the dock exposes Resume, and Menu still offers Start again).
-                .allowsHitTesting(!lib.timerPaused && !lib.progress.completed)
 
                 InputDock(lib: lib,
                           puzzle: puzzle,
@@ -916,6 +959,7 @@ struct PuzzleScreen: View {
                           onReset: { confirmReset = true })
                     .frame(height: dockHeight)
             }
+            .animation(.spring(duration: 0.28), value: lib.hintStep?.cell)
         }
         .background(palette.paper.ignoresSafeArea())
     }
@@ -941,6 +985,66 @@ struct PuzzleScreen: View {
             }
         }
         .foregroundStyle(palette.accent)
+    }
+
+    // Technique card for the last hint: the strategy name, why it applies, and
+    // the eliminations that had to come first. Tapping it dismisses the card.
+    private func hintCard(_ step: HintStep) -> some View {
+        ScrollView(.vertical, showsIndicators: false) {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 7) {
+                Image(systemName: "lightbulb.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color(red: 0.949, green: 0.808, blue: 0.443))
+                Text(Loc.string("Strategy"))
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(0.6)
+                    .foregroundStyle(.secondary)
+                Text(step.strategy.title)
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(palette.ink)
+                Spacer(minLength: 4)
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Loc.string("Dismiss hint"))
+            }
+            Text(step.reason)
+                .font(.system(size: 13))
+                .foregroundStyle(palette.ink.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+            if !step.chain.isEmpty {
+                Text(Loc.string("Before that"))
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(0.6)
+                    .foregroundStyle(.secondary)
+                ForEach(step.chain, id: \.self) { line in
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("•")
+                        Text(line)
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.ink.opacity(0.75))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(palette.surface)
+                .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(palette.ink.opacity(0.08), lineWidth: 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onTapGesture { lib.dismissHint() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 
     private var pausedOverlay: some View {

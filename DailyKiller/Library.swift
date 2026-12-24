@@ -90,9 +90,15 @@ final class Library: ObservableObject {
     // session-only: any edit clears the marks; never persisted.
     @Published var wrongCells: Set<Int> = []
     @Published var message: String?
-    // Automatic pencil mode: after the first digit entered into an unchanged
-    // selection, further digits toggle pencil marks instead of replacing it.
-    private var draft = false
+    // Last hint shown on the puzzle screen: the technique card plus the cells
+    // it reasons about. Cleared by the next edit or by dismissing the card.
+    @Published var hintStep: HintStep?
+    @Published var hintCells: Set<Int> = []
+    // Implicit auto-notes: the first digit on an unchanged selection overwrites
+    // it with a full-size value; consecutive different digits on that same
+    // selection demote it and accumulate candidate notes. Changing selection
+    // (or clearing/undoing/resetting) leaves auto-notes.
+    private var autoDraft = false
     // Tick bookkeeping stays private: per-second changes are published through
     // `clock`, so only the toolbar time label re-renders instead of the whole
     // PuzzleScreen (whose Canvas board would otherwise redraw every second).
@@ -358,8 +364,9 @@ final class Library: ObservableObject {
         guard let store else { return }
         progress = try store.progress(p.id, count: p.count)
         current = p
-        selected = []; undoStack = []; draft = false
+        selected = []; undoStack = []; autoDraft = false
         wrongCells = []
+        hintStep = nil; hintCells = []
         // Prefer the database clock; fall back to the legacy UserDefaults value
         // once so upgrades keep the time already spent on a puzzle.
         let stored = (try? store.clock(p.id)) ?? nil
@@ -438,48 +445,34 @@ final class Library: ObservableObject {
     }
     func select(_ i: Int, extending: Bool) {
         let next = extending ? selected.union([i]) : [i]
-        // Moving the focus (or changing the multi-selection) leaves auto-draft.
-        if next != selected { draft = false }
+        // Moving the focus (or changing the multi-selection) leaves auto-notes.
+        if next != selected { autoDraft = false }
         selected = next
     }
-    // Digit entry is automatic: the first digit on a fresh selection sets
-    // values; consecutive digits without changing the selection become pencil
-    // marks (the first value is demoted into the notes as well).
+    // The first digit on an unchanged selection overwrites every selected cell
+    // with a full-size value (clearing its notes), whether one cell or many are
+    // selected. Consecutive different digits on that same selection implicitly
+    // switch to candidate notes: the value is demoted and candidates accumulate
+    // without ever toggling off or auto-promoting a lone note back to a value.
     func enter(_ digit: Int) {
         guard let p = current, !progress.completed, !timerPaused, (1...p.size).contains(digit) else { return }
         let editable = selected.filter { p.given($0) == 0 }
         guard !editable.isEmpty else { return }
-        let bit = UInt16(1) << UInt16(digit - 1)
-        // Compute on a copy first: a press whose net result is identical to
-        // the current board (e.g. re-pressing the active digit) must neither
-        // flood the undo stack nor trigger completion/haptics.
+        // Re-pressing the same digit is a no-op, never a toggle-off and never a
+        // self-demotion of a freshly entered big value into a small note.
+        if autoDraft {
+            let bit = UInt16(1) << UInt16(digit - 1)
+            let redundant = editable.allSatisfy { i in
+                progress.values[i] == UInt8(digit) || progress.notes[i] & bit != 0
+            }
+            if redundant { return }
+        }
         var next = progress
-        if draft {
-            for i in editable {
-                if next.values[i] != 0 {
-                    next.notes[i] |= UInt16(1) << UInt16(next.values[i] - 1)
-                    next.values[i] = 0
-                }
-                next.notes[i] ^= bit
-            }
-        } else {
-            for i in editable {
-                next.values[i] = UInt8(digit)
-                next.notes[i] = 0
-            }
-            draft = true
-        }
-        // A lone pencil mark is not a draft, it is an answer the player just
-        // could not let go of: promoting it back to a full-size value keeps the
-        // rule "one digit on a cell always renders large" true, including after
-        // toggling a digit off and on again.
-        for i in (0..<p.count) where p.given(i) == 0 && next.values[i] == 0 && next.notes[i].nonzeroBitCount == 1 {
-            next.values[i] = UInt8(next.notes[i].trailingZeroBitCount + 1)
-            next.notes[i] = 0
-        }
-        guard next.values != progress.values || next.notes != progress.notes else { return }
+        guard DigitInput.apply(digit, to: &next, editable: editable, autoNotes: autoDraft) else { return }
         pushUndo()
         progress = next
+        autoDraft = true
+        dismissHint()
         updateCompletion()
         persist()
         if progress.completed { Haptics.solved() } else { Haptics.digit() }
@@ -499,7 +492,8 @@ final class Library: ObservableObject {
             progress.values[i] = 0
             progress.notes[i] = 0
         }
-        draft = false
+        autoDraft = false
+        dismissHint()
         persist()
         Haptics.erase()
     }
@@ -515,7 +509,8 @@ final class Library: ObservableObject {
             progress.values[i] = 0
             progress.notes[i] = 0
         }
-        draft = false
+        autoDraft = false
+        dismissHint()
         persist()
         Haptics.erase()
     }
@@ -536,7 +531,7 @@ final class Library: ObservableObject {
         // leave elapsed/paused UserDefaults inconsistent with progress. Use
         // reset() ("Start again") to replay a finished puzzle.
         guard !progress.completed, let previous = undoStack.popLast() else { return }
-        progress = previous; draft = false; persist()
+        progress = previous; autoDraft = false; dismissHint(); persist()
         Haptics.undo()
     }
     func reset() {
@@ -549,7 +544,8 @@ final class Library: ObservableObject {
         try? store?.setClock(0, id: p.id)
         UserDefaults.standard.set(false, forKey: "paused.\(p.id)")
         timerPaused = false
-        draft = false
+        autoDraft = false
+        dismissHint()
         persist()
         Haptics.erase()
     }
@@ -562,14 +558,36 @@ final class Library: ObservableObject {
             : Loc.format("%ld incorrect value(s).", wrong.count)
         Haptics.check(wrong: !wrong.isEmpty)
     }
+    // Hints walk the same ladder of techniques a solver uses instead of filling
+    // the next cell in board order: a wrong entry is corrected first, then the
+    // cheapest technique that makes progress wins. The step carries the
+    // technique name, the cells it reasons about and the candidate eliminations
+    // that had to be applied first.
     func hint() {
         guard let p = current, !progress.completed, !timerPaused else { return }
-        let candidates = selected.sorted() + Array(0..<p.count)
-        guard let i = candidates.first(where: { p.given($0) == 0 && Int(progress.values[$0]) != p.answer($0) }) else { return }
+        guard let step = HintEngine.next(puzzle: p, progress: progress, focus: selected) else { return }
         pushUndo()
-        progress.values[i] = UInt8(p.answer(i)); progress.notes[i] = 0
-        selected = [i]; draft = false; updateCompletion(); persist()
+        for (cell, mask) in step.noteRemovals where cell < progress.notes.count {
+            progress.notes[cell] &= ~mask
+        }
+        if step.digit > 0 {
+            progress.values[step.cell] = UInt8(step.digit)
+            progress.notes[step.cell] = 0
+        } else {
+            // Correction: drop the wrong value but keep the pencil marks.
+            progress.values[step.cell] = 0
+        }
+        selected = [step.cell]
+        autoDraft = false
+        hintStep = step
+        hintCells = step.support
+        updateCompletion()
+        persist()
         Haptics.hint()
+    }
+    func dismissHint() {
+        hintStep = nil
+        hintCells = []
     }
 
     // Bounded incremental sync for BGProcessingTask: make today's feed

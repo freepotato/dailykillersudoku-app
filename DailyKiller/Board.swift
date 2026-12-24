@@ -64,6 +64,8 @@ struct Palette {
     let draft: Color
     let comboTint: Color
     let comboInk: Color
+    let hintFill: Color
+    let hintStroke: Color
 
     static func of(_ scheme: ColorScheme) -> Palette {
         scheme == .dark ? .dark : .light
@@ -103,7 +105,9 @@ struct Palette {
         cage: Color(white: 0.08),
         draft: Color(red: 0.212, green: 0.212, blue: 0.525),
         comboTint: Color(red: 0.212, green: 0.212, blue: 0.525).opacity(0.10),
-        comboInk: Color(red: 0.212, green: 0.212, blue: 0.525)
+        comboInk: Color(red: 0.212, green: 0.212, blue: 0.525),
+        hintFill: Color(red: 0.96, green: 0.72, blue: 0.16).opacity(0.26),
+        hintStroke: Color(red: 0.80, green: 0.50, blue: 0.02)
     )
 
     static let dark = Palette(
@@ -123,7 +127,9 @@ struct Palette {
         cage: Color(white: 0.93),
         draft: Color(red: 0.933, green: 0.933, blue: 1.0),
         comboTint: Color.white.opacity(0.12),
-        comboInk: Color(red: 0.933, green: 0.933, blue: 1.0)
+        comboInk: Color(red: 0.933, green: 0.933, blue: 1.0),
+        hintFill: Color(red: 1.0, green: 0.80, blue: 0.30).opacity(0.24),
+        hintStroke: Color(red: 1.0, green: 0.82, blue: 0.42)
     )
 }
 
@@ -216,15 +222,18 @@ private final class BoardRenderCache {
     }
 }
 
-struct SudokuBoard: View {
+// Pure board painting shared by the interactive board and offscreen thumbnail
+// snapshots. Keeping one implementation guarantees cached Recent previews look
+// identical to the puzzle screen.
+struct BoardCanvas: View {
     let puzzle: Puzzle
     let progress: Progress
     let selected: Set<Int>
     var wrongCells: Set<Int> = []
+    // Cells the current hint reasons about, and the cell it fills.
+    var hintCells: Set<Int> = []
+    var hintTarget: Int? = nil
     let palette: Palette
-    let select: (Int, Bool) -> Void
-    @State private var dragging = false
-    @State private var lastCell: Int? = nil
 
     private static let renderCache = NSCache<NSString, BoardRenderCache>()
 
@@ -236,33 +245,13 @@ struct SudokuBoard: View {
         return created
     }
 
-    private func cell(at point: CGPoint, side: CGFloat) -> Int? {
-        guard side > 0, point.x >= 0, point.y >= 0, point.x < side, point.y < side else { return nil }
-        let step = side / CGFloat(puzzle.size)
-        return Int(point.y / step) * puzzle.size + Int(point.x / step)
-    }
-
     var body: some View {
-        GeometryReader { geo in
-            Canvas { ctx, size in
-                draw(ctx, side: min(size.width, size.height))
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    let side = min(geo.size.width, geo.size.height)
-                    if let i = cell(at: value.location, side: side), i != lastCell {
-                        select(i, dragging)
-                        dragging = true
-                        lastCell = i
-                    }
-                }
-                .onEnded { _ in dragging = false; lastCell = nil })
+        Canvas { ctx, size in
+            draw(ctx, side: min(size.width, size.height))
         }
-        .accessibilityLabel(Loc.string("Sudoku board. Select cells to enter numbers."))
     }
 
-    private func draw(_ ctx: GraphicsContext, side: CGFloat) {
+    fileprivate func draw(_ ctx: GraphicsContext, side: CGFloat) {
         let n = puzzle.size
         guard n > 0, side > 0 else { return }
         let w = side / CGFloat(n)
@@ -305,6 +294,8 @@ struct SudokuBoard: View {
                 ctx.fill(Path(r), with: .color(palette.errorFill))
             } else if selectedValue != 0 && value(i) == selectedValue {
                 ctx.fill(Path(r), with: .color(palette.match))
+            } else if hintCells.contains(i) {
+                ctx.fill(Path(r), with: .color(palette.hintFill))
             }
         }
 
@@ -315,6 +306,7 @@ struct SudokuBoard: View {
             if selected.contains(i) { return palette.selection }
             if wrongCells.contains(i) { return palette.errorFill }
             if selectedValue != 0 && value(i) == selectedValue { return palette.match }
+            if hintCells.contains(i) { return palette.hintFill }
             return nil
         }
 
@@ -474,6 +466,23 @@ struct SudokuBoard: View {
             }
         }
 
+        // MARK: Hint outlines (support cells get a hairline, the filled cell a
+        // heavier frame so the eye lands on the answer first)
+        if !hintCells.isEmpty || hintTarget != nil {
+            for i in hintCells.sorted() where i >= 0 && i < puzzle.count {
+                let inset = w * 0.055
+                let r = cellRect(i).insetBy(dx: inset, dy: inset)
+                ctx.stroke(Path(r), with: .color(palette.hintStroke.opacity(0.55)),
+                           style: StrokeStyle(lineWidth: w * 0.022, dash: [w * 0.09, w * 0.06]))
+            }
+            if let target = hintTarget, target >= 0, target < puzzle.count {
+                let inset = w * 0.045
+                let r = cellRect(target).insetBy(dx: inset, dy: inset)
+                ctx.stroke(Path(r), with: .color(palette.hintStroke),
+                           style: StrokeStyle(lineWidth: w * 0.05, lineJoin: .miter))
+            }
+        }
+
         // MARK: Cell values and pencil marks
         for i in 0..<puzzle.count {
             let r = cellRect(i)
@@ -508,5 +517,48 @@ struct SudokuBoard: View {
                 }
             }
         }
+    }
+}
+
+struct SudokuBoard: View {
+    let puzzle: Puzzle
+    let progress: Progress
+    let selected: Set<Int>
+    var wrongCells: Set<Int> = []
+    var hintCells: Set<Int> = []
+    var hintTarget: Int? = nil
+    let palette: Palette
+    let select: (Int, Bool) -> Void
+    @State private var dragging = false
+    @State private var lastCell: Int? = nil
+
+    private func cell(at point: CGPoint, side: CGFloat) -> Int? {
+        guard side > 0, point.x >= 0, point.y >= 0, point.x < side, point.y < side else { return nil }
+        let step = side / CGFloat(puzzle.size)
+        return Int(point.y / step) * puzzle.size + Int(point.x / step)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            BoardCanvas(puzzle: puzzle,
+                        progress: progress,
+                        selected: selected,
+                        wrongCells: wrongCells,
+                        hintCells: hintCells,
+                        hintTarget: hintTarget,
+                        palette: palette)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let side = min(geo.size.width, geo.size.height)
+                        if let i = cell(at: value.location, side: side), i != lastCell {
+                            select(i, dragging)
+                            dragging = true
+                            lastCell = i
+                        }
+                    }
+                    .onEnded { _ in dragging = false; lastCell = nil })
+        }
+        .accessibilityLabel(Loc.string("Sudoku board. Select cells to enter numbers."))
     }
 }

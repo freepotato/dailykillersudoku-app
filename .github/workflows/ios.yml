@@ -24,5 +24,13 @@ jobs:
         run: |
           swiftc DailyKiller/Model.swift Tests/ModelTests.swift -o "$RUNNER_TEMP/model-tests"
           "$RUNNER_TEMP/model-tests" Tests/fixtures.json
+      - name: Test hint engine
+        run: |
+          swiftc DailyKiller/Model.swift DailyKiller/Localization.swift DailyKiller/HintEngine.swift Tests/HintTests.swift -o "$RUNNER_TEMP/hint-tests"
+          "$RUNNER_TEMP/hint-tests" Tests/fixtures.json
+      - name: Test digit input
+        run: |
+          swiftc DailyKiller/Model.swift Tests/InputTests.swift -o "$RUNNER_TEMP/input-tests"
+          "$RUNNER_TEMP/input-tests"
       - name: Build for iOS Simulator
         run: xcodebuild -project DailyKiller.xcodeproj -scheme DailyKiller -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/DerivedData" build

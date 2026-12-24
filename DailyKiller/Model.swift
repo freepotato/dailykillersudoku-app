@@ -176,6 +176,37 @@ struct Progress: Codable {
     }
 }
 
+// Pure digit-entry state transition, shared by the puzzle screen and unit tests.
+// First key on an unchanged selection overwrites each editable cell with a
+// full-size value and clears its notes. Further keys on that same selection
+// implicitly enter auto-notes: the value is demoted into notes and the new
+// candidate is added (never toggled off). No manual mode switch.
+enum DigitInput {
+    @discardableResult
+    static func apply(_ digit: Int, to progress: inout Progress,
+                      editable: some Collection<Int>, autoNotes: Bool) -> Bool {
+        let bit = UInt16(1) << UInt16(digit - 1)
+        var changed = false
+        for i in editable {
+            if autoNotes {
+                if progress.values[i] != 0 {
+                    progress.notes[i] |= UInt16(1) << UInt16(progress.values[i] - 1)
+                    progress.values[i] = 0
+                    changed = true
+                }
+                let before = progress.notes[i]
+                progress.notes[i] |= bit
+                if progress.notes[i] != before { changed = true }
+            } else if progress.values[i] != UInt8(digit) || progress.notes[i] != 0 {
+                progress.values[i] = UInt8(digit)
+                progress.notes[i] = 0
+                changed = true
+            }
+        }
+        return changed
+    }
+}
+
 struct PuzzleStats: Codable, Equatable {
     var attempted: Int
     var solved: Int
