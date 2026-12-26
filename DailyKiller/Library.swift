@@ -211,9 +211,10 @@ final class Library: ObservableObject {
         timerTask?.cancel()
         timerTask = nil
     }
-    // Leaving the app mid-puzzle (home swipe, app switch, lock screen) pauses
-    // the clock even without touching the Pause button. The flag is persisted
-    // per puzzle, so returning to the app keeps it paused until explicit Resume.
+    // Leaving the app (app switch, lock screen) or the puzzle screen (back
+    // button, edge swipe, opening another puzzle) pauses the clock even without
+    // touching the Pause button. The flag is persisted per puzzle, so returning
+    // keeps it paused until explicit Resume.
     func pauseForBackground() {
         guard let id = current?.id, !progress.completed, !timerPaused else { return }
         timerPaused = true
@@ -462,6 +463,10 @@ final class Library: ObservableObject {
     // stale open without touching the active puzzle's timer/state.
     func screenDisappeared(id: Int) {
         if current?.id == id {
+            // Leaving the puzzle screen by any route (back button, edge swipe,
+            // switching to another puzzle) pauses the clock the same way as
+            // backgrounding the app, so reopening it never silently resumes.
+            pauseForBackground()
             home()
         } else {
             openGeneration += 1
