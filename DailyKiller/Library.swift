@@ -147,6 +147,43 @@ final class Library: ObservableObject {
         }
     }
 
+    // Combined sum for a selection that spans more than one cage: the sums of
+    // the cages selected in full, plus the values of any extra selected cells
+    // that already hold a big number. Nil when the selection is not a valid sum
+    // selection — a partially selected cage, an empty extra cell, or no
+    // complete cage at all — in which case the panel shows nothing.
+    var focusedCombinedSum: (sum: Int, includesCells: Bool)? {
+        guard let p = current, p.kind != 0, !selected.isEmpty else { return nil }
+        let sums = p.sums
+        let cellsByCage = p.cache.cellsByCage(for: p)
+        var selectedByCage: [Int: [Int]] = [:]
+        for cell in selected.sorted() where cell >= 0 && cell < p.count {
+            selectedByCage[p.cage(cell), default: []].append(cell)
+        }
+        guard selectedByCage.count > 1 else { return nil }
+        var total = 0
+        var complete: Set<Int> = []
+        for (cage, cells) in selectedByCage {
+            let size = cellsByCage[cage]?.count ?? 0
+            let sum = sums[cage]
+            // A cage with a hidden sum (greater-than puzzles) cannot contribute.
+            if size > 0, sum > 0, cells.count == size {
+                total += sum
+                complete.insert(cage)
+            }
+        }
+        guard !complete.isEmpty else { return nil }
+        var includesCells = false
+        for cell in selected.sorted() where cell >= 0 && cell < p.count {
+            if complete.contains(p.cage(cell)) { continue }
+            let value = p.given(cell) != 0 ? p.given(cell) : Int(progress.values[cell])
+            guard value != 0 else { return nil }
+            total += value
+            includesCells = true
+        }
+        return (total, includesCells)
+    }
+
     func toggleCombination(_ combo: [Int], cage: Int) {
         guard let p = current, p.kind != 0, cage >= 0, cage < p.sums.count else { return }
         var disabled = disabledCombinations[cage] ?? []

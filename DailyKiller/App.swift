@@ -1245,13 +1245,24 @@ struct InputDock: View {
 
     private var combinations: some View {
         let cages = lib.focusedCages
+        // A selection spanning several cages never lists combinations: it shows
+        // the combined sum of the fully selected cages (plus any extra cells
+        // that already hold a big number), or nothing at all.
+        let combined = cages.count > 1 ? lib.focusedCombinedSum : nil
+        let blank = cages.count > 1 && combined == nil
         return VStack(alignment: .leading, spacing: 0) {
             Group {
-                if cages.count == 1 {
-                    let info = cages[0]
-                    Text(Loc.format("Cage %ld · Sum %ld · %ld cells", info.index + 1, info.sum, info.size))
-                } else {
-                    Text(Loc.string("Combinations"))
+                if !blank {
+                    if cages.count == 1 {
+                        let info = cages[0]
+                        Text(Loc.format("Cage %ld · Sum %ld · %ld cells", info.index + 1, info.sum, info.size))
+                    } else if let combined {
+                        Text(Loc.string(combined.includesCells
+                                        ? "Combined sum of highlighted cages and cells"
+                                        : "Combined sum of highlighted cages"))
+                    } else {
+                        Text(Loc.string("Combinations"))
+                    }
                 }
             }
             .font(.system(size: 11, weight: .semibold))
@@ -1262,8 +1273,12 @@ struct InputDock: View {
             .padding(.horizontal, 12)
             .frame(height: 34)
 
-            if cages.isEmpty {
+            if blank {
+                Spacer(minLength: 0)
+            } else if cages.isEmpty {
                 message(Loc.string("Select a cell to see possible combinations."))
+            } else if let combined {
+                combinedSum(combined.sum)
             } else {
                 GeometryReader { proxy in
                     let rows = CGFloat(max(cages.map { max($0.combinations.count, 1) }.reduce(0, +), 1))
@@ -1314,6 +1329,19 @@ struct InputDock: View {
                 }
             }
         }
+    }
+
+    private func combinedSum(_ value: Int) -> some View {
+        VStack {
+            Spacer(minLength: 0)
+            Text(String(value))
+                .font(.system(size: 46, weight: .medium, design: .rounded))
+                .foregroundStyle(amber)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func message(_ text: String) -> some View {

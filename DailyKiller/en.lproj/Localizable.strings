@@ -54,6 +54,8 @@
 "Menu" = "Menu";
 "How am I doing?" = "How am I doing?";
 "Cage %ld · Sum %ld · %ld cells" = "Cage %ld · Sum %ld · %ld cells";
+"Combined sum of highlighted cages" = "Combined sum of highlighted cages";
+"Combined sum of highlighted cages and cells" = "Combined sum of highlighted cages and cells";
 "Select a cell to see possible combinations." = "Select a cell to see possible combinations.";
 "No combination is possible for this cage." = "No combination is possible for this cage.";
 "Clear this puzzle's progress?" = "Clear this puzzle's progress?";

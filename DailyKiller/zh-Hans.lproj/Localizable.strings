@@ -54,6 +54,8 @@
 "Menu" = "菜单";
 "How am I doing?" = "我做对了吗？";
 "Cage %ld · Sum %ld · %ld cells" = "笼 %ld · 和 %ld · %ld 格";
+"Combined sum of highlighted cages" = "所选笼的总和";
+"Combined sum of highlighted cages and cells" = "所选笼与格子的总和";
 "Select a cell to see possible combinations." = "选中一个格子即可查看该笼可能的数字组合。";
 "No combination is possible for this cage." = "该笼不存在合法组合。";
 "Clear this puzzle's progress?" = "清除这道题的进度？";
