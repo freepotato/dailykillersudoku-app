@@ -93,6 +93,9 @@
 "Strategies" = "策略";
 "About" = "关于";
 "Puzzles for %@" = "%@ 的题目";
+"Choose a date" = "选择日期";
+"Back to Today" = "回到今天";
+"View Day" = "查看该日";
 "Attempted" = "已尝试";
 "Average finishing time" = "平均完成用时";
 "Difficulty 1–4" = "1–4 级";

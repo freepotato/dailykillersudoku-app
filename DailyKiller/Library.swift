@@ -211,6 +211,15 @@ final class Library: ObservableObject {
         timerTask?.cancel()
         timerTask = nil
     }
+    // Leaving the app mid-puzzle (home swipe, app switch, lock screen) pauses
+    // the clock even without touching the Pause button. The flag is persisted
+    // per puzzle, so returning to the app keeps it paused until explicit Resume.
+    func pauseForBackground() {
+        guard let id = current?.id, !progress.completed, !timerPaused else { return }
+        timerPaused = true
+        UserDefaults.standard.set(true, forKey: "paused.\(id)")
+        persistElapsed()
+    }
     // Pause is persisted per puzzle and survives leaving the screen; only an
     // explicit Resume (or completion/reset) clears the flag.
     func togglePause() {
@@ -268,6 +277,26 @@ final class Library: ObservableObject {
     // The website publishes per UTC day, so "today" is the current UTC date.
     private var todayUTC: String { Self.utcDayFormatter.string(from: Date()) }
 
+    // The date picker works in the device's local calendar; build the yyyy-MM-dd
+    // key from the components the user actually saw, avoiding the UTC offset
+    // shifting a midnight local selection to the previous day.
+    static func localDateString(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04ld-%02ld-%02ld", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    static func dateFromString(_ s: String) -> Date? {
+        let c = s.split(separator: "-").compactMap { Int($0) }
+        guard c.count == 3 else { return nil }
+        var comps = DateComponents()
+        comps.year = c[0]; comps.month = c[1]; comps.day = c[2]
+        return Calendar.current.date(from: comps)
+    }
+
+    // True while the user is browsing a past day's feed via the date picker.
+    // Suppresses the automatic "refresh to today" on foreground return.
+    @Published var viewingOtherDay = false
+
     // A cached feed is only reused when it is dated today. Anything older has
     // to be replaced by a live fetch, which is what keeps the daily puzzles
     // rolling over on their own.
@@ -292,6 +321,7 @@ final class Library: ObservableObject {
     // Runs on every home activation and on every return to the foreground:
     // keep the on-screen feed when it is dated today, otherwise go online.
     func refreshTodayIfNeeded() async {
+        if viewingOtherDay { return }
         if let date = today?.date, isTodayFeed(date) { return }
         if today == nil, loadCachedToday() { return }
         let last = UserDefaults.standard.double(forKey: todayAttemptKey)
@@ -342,6 +372,7 @@ final class Library: ObservableObject {
         guard !todayLoading else { return }
         todayLoading = true
         todayFailed = false
+        viewingOtherDay = false
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: todayAttemptKey)
         do {
             let feed = try await site.fetchToday()
@@ -356,6 +387,28 @@ final class Library: ObservableObject {
             // Offline / site error: keep the last known feed on screen even if
             // its date has aged out of "today".
             if today == nil, !loadCachedToday(allowStale: true) { todayFailed = true }
+        }
+        todayLoading = false
+    }
+
+    // Loads the puzzles published on a specific day chosen from the calendar.
+    // Deliberately does not overwrite the cached "today" feed so a restart
+    // still opens on the current day.
+    func loadDay(_ date: String) async {
+        guard !todayLoading else { return }
+        todayLoading = true
+        todayFailed = false
+        do {
+            let feed = try await site.fetchDay(date)
+            if let store {
+                for puzzle in feed.puzzles {
+                    if let stats = puzzle.stats { try? store.saveStats(stats, id: puzzle.id) }
+                }
+            }
+            today = feed
+            viewingOtherDay = (date != todayUTC)
+        } catch {
+            self.error = error.localizedDescription
         }
         todayLoading = false
     }

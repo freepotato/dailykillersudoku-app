@@ -115,6 +115,8 @@ struct HomeView: View {
     @FocusState private var searchFocused: Bool
     @State private var showBackToTop = false
     @State private var showFilters = false
+    @State private var showDatePicker = false
+    @State private var pickerDate = Date()
 
     private var palette: Palette { Palette.of(lib.preferredScheme ?? systemScheme) }
     private var trimmedQuery: String { lib.search.trimmingCharacters(in: .whitespaces) }
@@ -156,8 +158,11 @@ struct HomeView: View {
             }
         }
         .background(palette.paper.ignoresSafeArea())
+        .sheet(isPresented: $showDatePicker) { datePickerSheet }
         .navigationTitle("Daily Killer Sudoku")
-        .task { await lib.activateHome() }
+        .task {
+            await lib.activateHome()
+        }
         .toolbar {
             ToolbarItem(placement: lib.settingsOnLeft ? .topBarLeading : .topBarTrailing) {
                 Menu {
@@ -190,28 +195,86 @@ struct HomeView: View {
 
     private var todayHeader: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(Loc.string("Today's Puzzles"))
-                .font(.system(size: 21, weight: .heavy, design: .rounded))
+            Text(lib.viewingOtherDay ? Loc.format("Puzzles for %@", lib.today?.date ?? "") : Loc.string("Today's Puzzles"))
+                .font(.system(size: lib.viewingOtherDay ? 17 : 21, weight: .heavy, design: .rounded))
                 .foregroundStyle(palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             if let date = lib.today?.date {
-                // The date badge is the answer to "which day am I looking at?":
-                // the feed is fetched from the website's UTC day, which can lag
-                // the device's local date.
-                HStack(spacing: 4) {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 10, weight: .bold))
-                    Text(date)
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                // Tapping the date badge opens a calendar to browse any past
+                // day's puzzles. The website publishes by UTC day, so the badge
+                // is also the answer to "which day am I actually looking at?".
+                Button {
+                    pickerDate = Library.dateFromString(date) ?? Date()
+                    showDatePicker = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 10, weight: .bold))
+                        Text(date)
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                    }
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(palette.accent.opacity(0.12)))
                 }
-                .foregroundStyle(palette.accent)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(palette.accent.opacity(0.12)))
+                .buttonStyle(DockPressStyle())
                 .accessibilityLabel(Loc.format("Puzzles for %@", date))
             }
         }
         .padding(.top, 8)
+    }
+
+    private var datePickerSheet: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                DatePicker(Loc.string("Choose a date"),
+                           selection: $pickerDate,
+                           in: ...Date(),
+                           displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .tint(palette.accent)
+                Spacer(minLength: 0)
+                HStack(spacing: 12) {
+                    Button(Loc.string("Back to Today")) {
+                        showDatePicker = false
+                        Task { await lib.loadToday() }
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(palette.accent.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .foregroundStyle(palette.accent)
+
+                    Button(Loc.string("View Day")) {
+                        let key = Library.localDateString(pickerDate)
+                        showDatePicker = false
+                        Task { await lib.loadDay(key) }
+                    }
+                    .font(.system(size: 14, weight: .bold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(palette.accent)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .foregroundStyle(.white)
+                }
+            }
+            .padding(16)
+            .background(palette.paper.ignoresSafeArea())
+            .navigationTitle(Loc.string("Choose a date"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(Loc.string("Cancel")) { showDatePicker = false }
+                }
+            }
+        }
+        .presentationDetents([.large])
     }
 
     @ViewBuilder private var todayCards: some View {
@@ -897,8 +960,10 @@ struct PuzzleScreen: View {
             lib.screenDisappeared(id: id)
         }
         .onChange(of: scenePhase) { _, phase in
-            // Persist the clock when the app backgrounds or is interrupted.
-            if phase != .active { lib.persistElapsed() }
+            // Leaving the app mid-puzzle pauses the clock and persists it, so
+            // coming back shows the same paused puzzle instead of silently
+            // counting time while the app was in the background.
+            if phase != .active { lib.pauseForBackground() }
         }
         .confirmationDialog(Loc.string("Clear this puzzle's progress?"),
                            isPresented: $confirmReset, titleVisibility: .visible) {

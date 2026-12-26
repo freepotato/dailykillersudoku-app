@@ -119,6 +119,14 @@ struct Website {
         return result
     }
 
+    // The puzzles published on one specific yyyy-MM-dd date.
+    func fetchDay(_ date: String) async throws -> DayFeed {
+        let html = try await page("/puzzles/by_date?date=" + date)
+        let puzzles = Self.parseDayPage(html, date: date)
+        guard !puzzles.isEmpty else { throw Failure.missing }
+        return DayFeed(date: date, puzzles: puzzles)
+    }
+
     // Today's feed in UTC; early in the UTC day the freshest available date may
     // be yesterday, so fall back through the last few days like `latest()`.
     func fetchToday() async throws -> DayFeed {
