@@ -994,32 +994,28 @@ final class KillerSolver {
 
 // MARK: - Strategy replay for the in-puzzle guide
 
-struct PuzzleStrategyUse: Identifiable {
-    let id: String
-    let firstStep: Int
-    let count: Int
-}
-
 struct PuzzleStrategyReport {
-    let uses: [PuzzleStrategyUse]
-    let solved: Bool
-    let steps: Int
+    // Advanced article ids involved in the puzzle, in catalog order. No step
+    // numbers or usage counts: the guide is a reference, not a walkthrough.
+    let uses: [String]
 }
 
 // Replays a puzzle through the same ladder used to validate the bundled
-// strategy articles and reports which techniques actually fire, in the order
-// they first appear. Results are cached per puzzle id for the session.
+// strategy articles and reports which advanced techniques are involved. The
+// result is a plain set of topics, never a solving order or a spoiler.
+// Results are cached per puzzle id for the session.
 enum PuzzleStrategyAnalyzer {
-    // Only the advanced articles in Strategies/strategies.json are shown in
-    // the per-puzzle guide. Basic techniques still run in the ladder below so
-    // the replay reaches the advanced steps; they just are not listed.
-    // x-wing and y-wing have no article and are filtered out as well.
-    private static let articleKinds: Set<String> = [
+    // Advanced articles in Strategies/strategies.json, in catalog order. Basic
+    // techniques still run in the ladder below so the replay reaches the
+    // advanced steps; they just are not listed. x-wing and y-wing have no
+    // article and are filtered out as well.
+    private static let articleOrder: [String] = [
         "pointing-pair", "box-line", "naked-pair", "hidden-pair",
         "naked-triple", "hidden-triple", "captured-candidates",
         "pointing-cage", "cage-splitting", "innie-outie-pair",
         "innies-outies", "cage-compare", "parity"
     ]
+    private static let articleKinds = Set(articleOrder)
 
     private static let lock = NSLock()
     private static var cache: [Int: PuzzleStrategyReport] = [:]
@@ -1038,13 +1034,11 @@ enum PuzzleStrategyAnalyzer {
 
     static func run(_ puzzle: Puzzle) -> PuzzleStrategyReport {
         guard puzzle.size >= 2, puzzle.size <= 9 else {
-            return PuzzleStrategyReport(uses: [], solved: false, steps: 0)
+            return PuzzleStrategyReport(uses: [])
         }
         let solver = KillerSolver(puzzle)
         var consumed: Set<String> = []
-        var firstStep: [String: Int] = [:]
-        var counts: [String: Int] = [:]
-        var order: [String] = []
+        var fired: Set<String> = []
         var step = 0
 
         while !solver.solved, step < 600 {
@@ -1052,15 +1046,10 @@ enum PuzzleStrategyAnalyzer {
             guard let finding = next(solver, consumed: consumed) else { break }
             if !finding.key.isEmpty { consumed.insert(finding.key) }
             guard applyIfSound(finding, solver: solver, puzzle: puzzle) else { continue }
-            guard articleKinds.contains(finding.kind) else { continue }
-            counts[finding.kind, default: 0] += 1
-            if firstStep[finding.kind] == nil {
-                firstStep[finding.kind] = step
-                order.append(finding.kind)
-            }
+            if articleKinds.contains(finding.kind) { fired.insert(finding.kind) }
         }
-        let uses = order.map { PuzzleStrategyUse(id: $0, firstStep: firstStep[$0] ?? 0, count: counts[$0] ?? 0) }
-        return PuzzleStrategyReport(uses: uses, solved: solver.solved, steps: step)
+        let uses = articleOrder.filter { fired.contains($0) }
+        return PuzzleStrategyReport(uses: uses)
     }
 
     private static func next(_ s: KillerSolver, consumed: Set<String>) -> Finding? {

@@ -550,24 +550,16 @@ struct PuzzleStrategySheet: View {
                                 .padding(16)
                                 .background(card)
                         } else {
-                            ForEach(report.uses) { use in
-                                if let strategy = StrategyStore.byID[use.id] {
+                            ForEach(report.uses, id: \.self) { key in
+                                if let strategy = StrategyStore.byID[key] {
                                     NavigationLink {
                                         StrategyDetailView(strategy: strategy, palette: palette)
                                     } label: {
-                                        useRow(strategy, use: use)
+                                        useRow(strategy)
                                     }
                                     .buttonStyle(CardPressStyle())
                                 }
                             }
-                        }
-                        if !report.solved {
-                            Text(Loc.string("The replay stopped before finishing this puzzle; the list above shows the strategies confirmed so far."))
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(card)
                         }
                     } else {
                         ProgressView(Loc.string("Analyzing puzzle…"))
@@ -602,12 +594,12 @@ struct PuzzleStrategySheet: View {
                     .foregroundStyle(palette.ink)
                 Spacer(minLength: 0)
             }
-            Text(Loc.string("Advanced techniques this puzzle uses in a simulated solve, in the order they first appear. Open one for the illustrated guide; close this sheet to return to the board."))
+            Text(Loc.string("guide.intro"))
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
                 .lineSpacing(3)
             if let report, !report.uses.isEmpty {
-                Text(Loc.format("%ld strategies · %ld steps", report.uses.count, report.steps))
+                Text(Loc.format("guide.count", report.uses.count))
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(palette.accent)
                     .padding(.top, 2)
@@ -618,7 +610,7 @@ struct PuzzleStrategySheet: View {
         .background(card)
     }
 
-    private func useRow(_ strategy: Strategy, use: PuzzleStrategyUse) -> some View {
+    private func useRow(_ strategy: Strategy) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
@@ -640,22 +632,11 @@ struct PuzzleStrategySheet: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
                     .lineLimit(2)
-                Text(Loc.format("First used at step %ld", use.firstStep))
-                    .font(.system(size: 11))
-                    .foregroundStyle(palette.accent)
             }
             Spacer(minLength: 0)
-            VStack(spacing: 6) {
-                Text(Loc.format("×%ld", use.count))
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(palette.accent)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(palette.accent.opacity(0.12)))
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.secondary)
-            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.secondary)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)

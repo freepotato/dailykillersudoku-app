@@ -164,11 +164,8 @@
 "hint.reason.boxLine" = "在%1$@上，%2$ld 只出现在%3$@里，所以这一宫的其它格去掉它。";
 "hint.reason.reveal" = "上面的技巧暂时都用不上，%1$@ 的答案就是 %2$ld。";
 "Strategies for This Puzzle" = "本题可用策略";
-"Advanced techniques this puzzle uses in a simulated solve, in the order they first appear. Open one for the illustrated guide; close this sheet to return to the board." = "按模拟解题顺序，列出本题实际会用到的高级策略及次数。点开可看图文说明，关闭即回到题目。";
-"%ld strategies · %ld steps" = "%ld 种策略 · %ld 步推导";
-"First used at step %ld" = "第 %ld 步首次用到";
-"×%ld" = "×%ld";
 "No advanced strategies are needed for this puzzle." = "本题用不到高级策略，基础技巧即可解出。";
-"The replay stopped before finishing this puzzle; the list above shows the strategies confirmed so far." = "模拟推导未能走完整道题，以上为已确认会用到的策略。";
 "Analyzing puzzle…" = "正在分析本题…";
 "guide.header.puzzle" = "题目 %ld · 难度 %ld/10";
+"guide.intro" = "本题可能涉及的高级策略，供你自己解题时参考。点开可看图文说明，关闭即回到题目。";
+"guide.count" = "%ld 种策略";
