@@ -140,9 +140,14 @@ private struct Grid {
         rows = rowCells
         cols = colCells
         boxes = boxCells
-        units = (0..<n).map { (Loc.format("hint.unit.row", $0 + 1), rowCells[$0]) }
-            + (0..<n).map { (Loc.format("hint.unit.col", $0 + 1), colCells[$0]) }
-            + (0..<n).map { (Loc.format("hint.unit.box", $0 + 1), boxCells[$0]) }
+        // Built incrementally: the chained +map expression exceeds the
+        // type-checker's time budget on the GitHub Actions Swift toolchain.
+        var unitList: [(name: String, cells: [Int])] = []
+        unitList.reserveCapacity(3 * n)
+        for r in 0..<n { unitList.append((Loc.format("hint.unit.row", r + 1), rowCells[r])) }
+        for c in 0..<n { unitList.append((Loc.format("hint.unit.col", c + 1), colCells[c])) }
+        for b in 0..<n { unitList.append((Loc.format("hint.unit.box", b + 1), boxCells[b])) }
+        units = unitList
 
         hasCages = p.kind != 0
         if hasCages {
