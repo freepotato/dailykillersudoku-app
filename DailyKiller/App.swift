@@ -925,6 +925,7 @@ struct PuzzleScreen: View {
     let id: Int
     @State private var confirmReset = false
     @State private var confirmHint = false
+    @State private var showStrategyGuide = false
     @State private var tab: DockTab = .comb
 
     private var palette: Palette { Palette.of(lib.preferredScheme ?? systemScheme) }
@@ -976,6 +977,11 @@ struct PuzzleScreen: View {
         } message: {
             Text(Loc.string("The next step is chosen the way a solver would, and the technique is explained."))
         }
+        .sheet(isPresented: $showStrategyGuide) {
+            if let puzzle = lib.current, puzzle.id == id {
+                PuzzleStrategySheet(puzzle: puzzle, palette: palette)
+            }
+        }
     }
 
     private func content(_ puzzle: Puzzle) -> some View {
@@ -1021,7 +1027,8 @@ struct PuzzleScreen: View {
                           tab: $tab,
                           enabled: !lib.progress.completed && !lib.timerPaused,
                           onHint: { confirmHint = true },
-                          onReset: { confirmReset = true })
+                          onReset: { confirmReset = true },
+                          onStrategies: { showStrategyGuide = true })
                     .frame(height: dockHeight)
             }
             .animation(.spring(duration: 0.28), value: lib.hintStep?.cell)
@@ -1148,6 +1155,7 @@ struct InputDock: View {
     let enabled: Bool
     let onHint: () -> Void
     let onReset: () -> Void
+    let onStrategies: () -> Void
 
     @State private var showRelations = false
 
@@ -1307,6 +1315,9 @@ struct InputDock: View {
                 // bulk erase that the per-cell Clear key cannot perform.
                 menuRow("eraser", Loc.string("Clear All")) { lib.clearAll() }
                 menuRow("lightbulb", Loc.string("Hint")) { onHint() }
+                menuRow("brain.head.profile", Loc.string("Strategies for This Puzzle"), alwaysEnabled: true) {
+                    onStrategies()
+                }
                 // Reset stays reachable on a completed board: otherwise the
                 // disabled entry pad would lock players out of replaying.
                 menuRow("arrow.counterclockwise", Loc.string("Start again"), alwaysEnabled: true) { onReset() }

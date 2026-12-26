@@ -23,6 +23,7 @@
 		000000000000000000000090 /* BackgroundSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000091 /* BackgroundSync.swift */; };
 		000000000000000000000094 /* BoardThumbnail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000093 /* BoardThumbnail.swift */; };
 		0000000000000000000000A1 /* HintEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000A2 /* HintEngine.swift */; };
+		0000000000000000000000A4 /* PuzzleSolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000A3 /* PuzzleSolver.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -45,6 +46,7 @@
 		000000000000000000000092 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		000000000000000000000093 /* BoardThumbnail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardThumbnail.swift; sourceTree = "<group>"; };
 		0000000000000000000000A2 /* HintEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HintEngine.swift; sourceTree = "<group>"; };
+		0000000000000000000000A3 /* PuzzleSolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PuzzleSolver.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -83,6 +85,7 @@
 				000000000000000000000092 /* Info.plist */,
 				000000000000000000000093 /* BoardThumbnail.swift */,
 				0000000000000000000000A2 /* HintEngine.swift */,
+				0000000000000000000000A3 /* PuzzleSolver.swift */,
 				000000000000000000000064 /* Localizable.strings */,
 				000000000000000000000070 /* Delius-Regular.ttf */,
 				000000000000000000000052 /* Assets.xcassets */,
@@ -184,6 +187,7 @@
 				000000000000000000000090 /* BackgroundSync.swift in Sources */,
 				000000000000000000000094 /* BoardThumbnail.swift in Sources */,
 				0000000000000000000000A1 /* HintEngine.swift in Sources */,
+				0000000000000000000000A4 /* PuzzleSolver.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

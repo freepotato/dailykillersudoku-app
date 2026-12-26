@@ -92,6 +92,15 @@ enum StrategyStore {
         return try? JSONDecoder().decode(StrategyLibrary.self, from: data)
     }()
 
+    static let byID: [String: Strategy] = {
+        guard let library else { return [:] }
+        var map: [String: Strategy] = [:]
+        for category in library.categories {
+            for strategy in category.strategies { map[strategy.id] = strategy }
+        }
+        return map
+    }()
+
     static func image(_ file: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: file, withExtension: nil, subdirectory: "Strategies") else { return nil }
         return UIImage(contentsOfFile: url.path)
@@ -504,6 +513,153 @@ struct AboutView: View {
                 }
             }
         }
+    }
+
+    private var card: some View {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(palette.surface)
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(palette.ink.opacity(0.07), lineWidth: 1)
+            }
+    }
+}
+
+// MARK: - Per-puzzle strategy guide
+
+// Presented as a sheet over the puzzle screen: the player can look up the
+// techniques this puzzle actually uses and close it straight back to the
+// board, without navigating back to the home feed.
+struct PuzzleStrategySheet: View {
+    let puzzle: Puzzle
+    let palette: Palette
+    @Environment(\.dismiss) private var dismiss
+    @State private var report: PuzzleStrategyReport?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    summaryCard
+                    if let report {
+                        if report.uses.isEmpty {
+                            Text(Loc.string("No advanced strategies are needed for this puzzle."))
+                                .font(.system(size: 14))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(16)
+                                .background(card)
+                        } else {
+                            ForEach(report.uses) { use in
+                                if let strategy = StrategyStore.byID[use.id] {
+                                    NavigationLink {
+                                        StrategyDetailView(strategy: strategy, palette: palette)
+                                    } label: {
+                                        useRow(strategy, use: use)
+                                    }
+                                    .buttonStyle(CardPressStyle())
+                                }
+                            }
+                        }
+                        if !report.solved {
+                            Text(Loc.string("The replay stopped before finishing this puzzle; the list above shows the strategies confirmed so far."))
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(card)
+                        }
+                    } else {
+                        ProgressView(Loc.string("Analyzing puzzle…"))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 40)
+                    }
+                }
+                .padding(16)
+            }
+            .background(palette.paper.ignoresSafeArea())
+            .navigationTitle(Loc.string("Strategies for This Puzzle"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(Loc.string("Done")) { dismiss() }
+                }
+            }
+        }
+        .task(id: puzzle.id) {
+            report = PuzzleStrategyAnalyzer.report(for: puzzle)
+        }
+    }
+
+    private var summaryCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "brain.head.profile")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+                Text(Loc.format("guide.header.puzzle", puzzle.id, puzzle.difficulty))
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(palette.ink)
+                Spacer(minLength: 0)
+            }
+            Text(Loc.string("Advanced techniques this puzzle uses in a simulated solve, in the order they first appear. Open one for the illustrated guide; close this sheet to return to the board."))
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+                .lineSpacing(3)
+            if let report, !report.uses.isEmpty {
+                Text(Loc.format("%ld strategies · %ld steps", report.uses.count, report.steps))
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(palette.accent)
+                    .padding(.top, 2)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(card)
+    }
+
+    private func useRow(_ strategy: Strategy, use: PuzzleStrategyUse) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Text(strategy.title.value)
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(palette.ink)
+                        .multilineTextAlignment(.leading)
+                    if let badge = strategy.badge {
+                        Text(badge.value)
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(palette.accent.opacity(0.12)))
+                    }
+                }
+                Text(strategy.summary.value)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                Text(Loc.format("First used at step %ld", use.firstStep))
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.accent)
+            }
+            Spacer(minLength: 0)
+            VStack(spacing: 6) {
+                Text(Loc.format("×%ld", use.count))
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(palette.accent.opacity(0.12)))
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(card)
     }
 
     private var card: some View {

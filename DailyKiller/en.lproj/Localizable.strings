@@ -163,3 +163,12 @@
 "hint.reason.pointingPair" = "Inside %1$@, %2$ld only appears on %3$@, so it is removed from the rest of that line.";
 "hint.reason.boxLine" = "On %1$@, %2$ld only appears inside %3$@, so it is removed from the rest of that box.";
 "hint.reason.reveal" = "None of the techniques above applies yet, so %1$@ is simply %2$ld.";
+"Strategies for This Puzzle" = "Strategies for This Puzzle";
+"Advanced techniques this puzzle uses in a simulated solve, in the order they first appear. Open one for the illustrated guide; close this sheet to return to the board." = "Advanced techniques this puzzle uses in a simulated solve, in the order they first appear. Open one for the illustrated guide; close this sheet to return to the board.";
+"%ld strategies · %ld steps" = "%ld strategies · %ld steps";
+"First used at step %ld" = "First used at step %ld";
+"×%ld" = "×%ld";
+"No advanced strategies are needed for this puzzle." = "No advanced strategies are needed for this puzzle.";
+"The replay stopped before finishing this puzzle; the list above shows the strategies confirmed so far." = "The replay stopped before finishing this puzzle; the list above shows the strategies confirmed so far.";
+"Analyzing puzzle…" = "Analyzing puzzle…";
+"guide.header.puzzle" = "Puzzle %ld · Difficulty %ld/10";
