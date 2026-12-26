@@ -94,11 +94,12 @@ final class Library: ObservableObject {
     // it reasons about. Cleared by the next edit or by dismissing the card.
     @Published var hintStep: HintStep?
     @Published var hintCells: Set<Int> = []
-    // Implicit auto-notes: the first digit on an unchanged selection overwrites
-    // it with a full-size value; consecutive different digits on that same
-    // selection demote it and accumulate candidate notes. Changing selection
-    // (or clearing/undoing/resetting) leaves auto-notes.
-    private var autoDraft = false
+    // Per-cage disabled combinations for the active puzzle, matching the
+    // website's cage-scoped combination toggles. All combinations start enabled
+    // (empty set); tapping one dims it for that cage only, and the state is
+    // remembered whenever any cell or all cells of that cage are selected.
+    @Published var disabledCombinations: [Int: Set<[Int]>] = [:]
+    private func combinationKey(_ id: Int) -> String { "combos.\(id)" }
     // Tick bookkeeping stays private: per-second changes are published through
     // `clock`, so only the toolbar time label re-renders instead of the whole
     // PuzzleScreen (whose Canvas board would otherwise redraw every second).
@@ -138,6 +139,38 @@ final class Library: ObservableObject {
             let sum = sums[cage]
             let combos = Combinations.generate(sum: sum, size: size, maxDigit: p.size)
             return (cage, sum, size, combos)
+        }
+    }
+
+    func toggleCombination(_ combo: [Int], cage: Int) {
+        guard let p = current, p.kind != 0, cage >= 0, cage < p.sums.count else { return }
+        var disabled = disabledCombinations[cage] ?? []
+        if disabled.contains(combo) { disabled.remove(combo) } else { disabled.insert(combo) }
+        disabledCombinations[cage] = disabled
+        saveDisabledCombinations(p.id)
+        Haptics.tap()
+    }
+
+    private func loadDisabledCombinations(_ id: Int) {
+        guard let data = UserDefaults.standard.data(forKey: combinationKey(id)),
+              let raw = try? JSONDecoder().decode([String: [[Int]]].self, from: data) else {
+            disabledCombinations = [:]
+            return
+        }
+        var loaded: [Int: Set<[Int]>] = [:]
+        for (key, combos) in raw {
+            if let cage = Int(key) { loaded[cage] = Set(combos) }
+        }
+        disabledCombinations = loaded
+    }
+
+    private func saveDisabledCombinations(_ id: Int) {
+        var raw: [String: [[Int]]] = [:]
+        for (cage, combos) in disabledCombinations {
+            raw[String(cage)] = combos.sorted { $0.lexicographicallyPrecedes($1) }
+        }
+        if let data = try? JSONEncoder().encode(raw) {
+            UserDefaults.standard.set(data, forKey: combinationKey(id))
         }
     }
 
@@ -418,7 +451,8 @@ final class Library: ObservableObject {
         guard let store else { return }
         progress = try store.progress(p.id, count: p.count)
         current = p
-        selected = []; undoStack = []; autoDraft = false
+        selected = []; undoStack = []
+        loadDisabledCombinations(p.id)
         wrongCells = []
         hintStep = nil; hintCells = []
         // Prefer the database clock; fall back to the legacy UserDefaults value
@@ -502,34 +536,19 @@ final class Library: ObservableObject {
         catch { self.error = Loc.format("Could not save progress: %@", error.localizedDescription) }
     }
     func select(_ i: Int, extending: Bool) {
-        let next = extending ? selected.union([i]) : [i]
-        // Moving the focus (or changing the multi-selection) leaves auto-notes.
-        if next != selected { autoDraft = false }
-        selected = next
+        selected = extending ? selected.union([i]) : [i]
     }
-    // The first digit on an unchanged selection overwrites every selected cell
-    // with a full-size value (clearing its notes), whether one cell or many are
-    // selected. Consecutive different digits on that same selection implicitly
-    // switch to candidate notes: the value is demoted and candidates accumulate
-    // without ever toggling off or auto-promoting a lone note back to a value.
+    // Every digit key toggles that candidate on all editable selected cells:
+    // press 5 to add 5 to 1234, press 4 to remove 4 from 1234. A lone candidate
+    // is stored as a full-size value and rendered big; two or more stay small.
     func enter(_ digit: Int) {
         guard let p = current, !progress.completed, !timerPaused, (1...p.size).contains(digit) else { return }
         let editable = selected.filter { p.given($0) == 0 }
         guard !editable.isEmpty else { return }
-        // Re-pressing the same digit is a no-op, never a toggle-off and never a
-        // self-demotion of a freshly entered big value into a small note.
-        if autoDraft {
-            let bit = UInt16(1) << UInt16(digit - 1)
-            let redundant = editable.allSatisfy { i in
-                progress.values[i] == UInt8(digit) || progress.notes[i] & bit != 0
-            }
-            if redundant { return }
-        }
         var next = progress
-        guard DigitInput.apply(digit, to: &next, editable: editable, autoNotes: autoDraft) else { return }
+        guard DigitInput.apply(digit, to: &next, editable: editable) else { return }
         pushUndo()
         progress = next
-        autoDraft = true
         dismissHint()
         updateCompletion()
         persist()
@@ -550,7 +569,6 @@ final class Library: ObservableObject {
             progress.values[i] = 0
             progress.notes[i] = 0
         }
-        autoDraft = false
         dismissHint()
         persist()
         Haptics.erase()
@@ -567,7 +585,6 @@ final class Library: ObservableObject {
             progress.values[i] = 0
             progress.notes[i] = 0
         }
-        autoDraft = false
         dismissHint()
         persist()
         Haptics.erase()
@@ -589,20 +606,22 @@ final class Library: ObservableObject {
         // leave elapsed/paused UserDefaults inconsistent with progress. Use
         // reset() ("Start again") to replay a finished puzzle.
         guard !progress.completed, let previous = undoStack.popLast() else { return }
-        progress = previous; autoDraft = false; dismissHint(); persist()
+        progress = previous; dismissHint(); persist()
         Haptics.undo()
     }
     func reset() {
         guard let p = current else { return }
         pushUndo()
         progress = Progress(count: p.count)
+        // "Start again" re-enables every cage's combinations, like the website.
+        disabledCombinations = [:]
+        saveDisabledCombinations(p.id)
         elapsedSeconds = 0
         clock.seconds = 0
         UserDefaults.standard.set(0, forKey: "elapsed.\(p.id)")
         try? store?.setClock(0, id: p.id)
         UserDefaults.standard.set(false, forKey: "paused.\(p.id)")
         timerPaused = false
-        autoDraft = false
         dismissHint()
         persist()
         Haptics.erase()
@@ -636,7 +655,6 @@ final class Library: ObservableObject {
             progress.values[step.cell] = 0
         }
         selected = [step.cell]
-        autoDraft = false
         hintStep = step
         hintCells = step.support
         updateCompletion()

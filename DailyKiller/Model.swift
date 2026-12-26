@@ -177,29 +177,29 @@ struct Progress: Codable {
 }
 
 // Pure digit-entry state transition, shared by the puzzle screen and unit tests.
-// First key on an unchanged selection overwrites each editable cell with a
-// full-size value and clears its notes. Further keys on that same selection
-// implicitly enter auto-notes: the value is demoted into notes and the new
-// candidate is added (never toggled off). No manual mode switch.
+// Every key toggles that digit as a candidate on each editable selected cell:
+// an absent digit is added, a present digit is removed. A full-size value is
+// simply a lone candidate, so pressing its digit clears it; whenever exactly
+// one candidate remains it is stored as a full-size value and rendered big.
 enum DigitInput {
     @discardableResult
     static func apply(_ digit: Int, to progress: inout Progress,
-                      editable: some Collection<Int>, autoNotes: Bool) -> Bool {
+                      editable: some Collection<Int>) -> Bool {
         let bit = UInt16(1) << UInt16(digit - 1)
         var changed = false
         for i in editable {
-            if autoNotes {
-                if progress.values[i] != 0 {
-                    progress.notes[i] |= UInt16(1) << UInt16(progress.values[i] - 1)
-                    progress.values[i] = 0
-                    changed = true
-                }
-                let before = progress.notes[i]
-                progress.notes[i] |= bit
-                if progress.notes[i] != before { changed = true }
-            } else if progress.values[i] != UInt8(digit) || progress.notes[i] != 0 {
-                progress.values[i] = UInt8(digit)
-                progress.notes[i] = 0
+            // Fold a committed big value back into the candidate mask first so
+            // toggling it off can clear the cell completely.
+            var mask = progress.notes[i]
+            if progress.values[i] != 0 {
+                mask |= UInt16(1) << UInt16(progress.values[i] - 1)
+            }
+            mask ^= bit
+            let value = mask.nonzeroBitCount == 1 ? UInt8(mask.trailingZeroBitCount + 1) : 0
+            let notes = value == 0 ? mask : 0
+            if progress.values[i] != value || progress.notes[i] != notes {
+                progress.values[i] = value
+                progress.notes[i] = notes
                 changed = true
             }
         }

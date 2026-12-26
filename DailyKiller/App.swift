@@ -1274,14 +1274,24 @@ struct InputDock: View {
                                         .padding(.vertical, 8)
                                 } else {
                                     ForEach(info.combinations, id: \.self) { combo in
-                                        Text(combo.map(String.init).joined())
-                                            .font(.system(size: 19, weight: .medium, design: .monospaced))
-                                            .foregroundStyle(amber)
-                                            .frame(maxWidth: .infinity)
-                                            .frame(height: rowHeight)
-                                            .overlay(alignment: .bottom) {
-                                                Rectangle().fill(divider).frame(height: 1).padding(.horizontal, 10)
-                                            }
+                                        let disabled = lib.disabledCombinations[info.index]?.contains(combo) ?? false
+                                        Button {
+                                            lib.toggleCombination(combo, cage: info.index)
+                                        } label: {
+                                            Text(combo.map(String.init).joined())
+                                                .font(.system(size: 19, weight: .medium, design: .monospaced))
+                                                .foregroundStyle(disabled ? dim : amber)
+                                                .frame(maxWidth: .infinity)
+                                                .frame(height: rowHeight)
+                                                .overlay(alignment: .bottom) {
+                                                    Rectangle().fill(divider).frame(height: 1).padding(.horizontal, 10)
+                                                }
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(DockPressStyle())
+                                        .disabled(!enabled)
+                                        .opacity(disabled ? 0.28 : 1)
+                                        .accessibilityAddTraits(disabled ? [] : .isSelected)
                                     }
                                 }
                             }
@@ -1313,8 +1323,8 @@ struct InputDock: View {
                 menuRow("questionmark.circle", Loc.string("How am I doing?")) { lib.check() }
                 // Undo lives in the pad's tool header; the menu keeps only the
                 // bulk erase that the per-cell Clear key cannot perform.
-                menuRow("eraser", Loc.string("Clear All")) { lib.clearAll() }
                 menuRow("lightbulb", Loc.string("Hint")) { onHint() }
+                menuRow("eraser", Loc.string("Clear All")) { lib.clearAll() }
                 menuRow("brain.head.profile", Loc.string("Strategies for This Puzzle"), alwaysEnabled: true) {
                     onStrategies()
                 }
@@ -1395,9 +1405,9 @@ struct InputDock: View {
 
     private func toolHeader(height: CGFloat) -> some View {
         HStack(spacing: 0) {
-            toolButton(Loc.string("Clear"), active: false) { lib.clearSelected() }
-            toolButton(Loc.string("Undo"), active: false) { lib.undo() }
             toolButton(Loc.string("Hint"), active: false) { onHint() }
+            toolButton(Loc.string("Undo"), active: false) { lib.undo() }
+            toolButton(Loc.string("Clear"), active: false) { lib.clearSelected() }
         }
         .frame(height: height)
         .overlay(alignment: .bottom) { Rectangle().fill(divider).frame(height: 1) }
