@@ -69,7 +69,9 @@
 "Follow system" = "Follow system";
 "Light" = "Light";
 "Dark" = "Dark";
-"Settings button on the left" = "Settings button on the left";
+"Handedness" = "Handedness";
+"Right-handed" = "Right-handed";
+"Left-handed" = "Left-handed";
 "Puzzle library" = "Puzzle library";
 "%ld puzzles stored" = "%ld puzzles stored";
 "Download puzzle library" = "Download puzzle library";

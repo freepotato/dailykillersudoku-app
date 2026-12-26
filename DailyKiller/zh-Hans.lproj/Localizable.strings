@@ -69,7 +69,9 @@
 "Follow system" = "跟随系统";
 "Light" = "浅色";
 "Dark" = "深色";
-"Settings button on the left" = "齿轮按钮位于左侧";
+"Handedness" = "惯用手";
+"Right-handed" = "右手";
+"Left-handed" = "左手";
 "Puzzle library" = "题库";
 "%ld puzzles stored" = "已存储 %ld 道题目";
 "Download puzzle library" = "下载题库";

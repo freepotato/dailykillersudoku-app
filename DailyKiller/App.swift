@@ -164,7 +164,7 @@ struct HomeView: View {
             await lib.activateHome()
         }
         .toolbar {
-            ToolbarItem(placement: lib.settingsOnLeft ? .topBarLeading : .topBarTrailing) {
+            ToolbarItem(placement: lib.leftHanded ? .topBarLeading : .topBarTrailing) {
                 Menu {
                     Button { lib.sheet = .statistics } label: {
                         Label(Loc.string("Statistics"), systemImage: "chart.bar.xaxis")
@@ -1144,9 +1144,9 @@ struct PuzzleScreen: View {
 
 // MARK: - Bottom dock
 
-// A fixed-height dark dock: tabs on the left rail, tab content in the middle and
-// an always-visible 3x3 number pad on the right. Nothing moves when the
-// selection or the tab changes.
+// A fixed-height dark dock: tabs on the rail, tab content beside them and an
+// always-visible 3x3 number pad. Handedness swaps the rail+content half with
+// the pad half without changing anything inside either half.
 struct InputDock: View {
     @ObservedObject var lib: Library
     let puzzle: Puzzle
@@ -1169,14 +1169,27 @@ struct InputDock: View {
         GeometryReader { geo in
             let railWidth = max(42, geo.size.width * 0.105)
             let padWidth = geo.size.width * 0.50
+            // The rail + tab content form one half and the number pad the
+            // other; left-handed mode moves the two halves as whole blocks so
+            // the rail ends up on the dividing line in the middle.
             HStack(spacing: 0) {
-                rail(height: geo.size.height, width: railWidth)
-                Group {
-                    if tab == .comb { combinations } else { menu }
+                if lib.leftHanded {
+                    numberPad(width: padWidth, height: geo.size.height)
+                        .frame(width: padWidth)
+                    rail(height: geo.size.height, width: railWidth)
+                    Group {
+                        if tab == .comb { combinations } else { menu }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    rail(height: geo.size.height, width: railWidth)
+                    Group {
+                        if tab == .comb { combinations } else { menu }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    numberPad(width: padWidth, height: geo.size.height)
+                        .frame(width: padWidth)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                numberPad(width: padWidth, height: geo.size.height)
-                    .frame(width: padWidth)
             }
             .background(slate)
             .overlay(alignment: .top) {
@@ -1194,7 +1207,9 @@ struct InputDock: View {
         }
         .frame(width: width)
         .background(Color.black.opacity(0.16))
-        .overlay(alignment: .trailing) { Rectangle().fill(divider).frame(width: 1) }
+        .overlay(alignment: lib.leftHanded ? .leading : .trailing) {
+            Rectangle().fill(divider).frame(width: 1)
+        }
     }
 
     private func railTab(_ title: String, _ value: DockTab, width: CGFloat, height: CGFloat) -> some View {
@@ -1487,7 +1502,10 @@ struct SettingsView: View {
                         Text("中文").tag(Loc.chinese)
                         Text("English").tag(Loc.english)
                     }
-                    Toggle(Loc.string("Settings button on the left"), isOn: $lib.settingsOnLeft)
+                    Picker(Loc.string("Handedness"), selection: $lib.handedness) {
+                        Text(Loc.string("Right-handed")).tag("right")
+                        Text(Loc.string("Left-handed")).tag("left")
+                    }
                 }
                 Section(Loc.string("Puzzle library")) {
                     Text(Loc.format("%ld puzzles stored", lib.total))

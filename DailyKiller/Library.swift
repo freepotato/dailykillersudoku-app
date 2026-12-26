@@ -71,9 +71,17 @@ final class Library: ObservableObject {
     }
     @Published var sheet: HomeSheet?
     @Published var solveStats = SolveStats(completed: 0, attempted: 0, averageSeconds: [:])
-    @Published var settingsOnLeft = UserDefaults.standard.bool(forKey: "settingsOnLeft") {
-        didSet { UserDefaults.standard.set(settingsOnLeft, forKey: "settingsOnLeft") }
+    // Handedness controls both the home toolbar gear and the puzzle dock:
+    // right-handed keeps the rail + content on the left and the pad on the
+    // right; left-handed swaps those two halves so the rail sits in the middle.
+    // Migrates the older "settingsOnLeft" preference on first launch.
+    @Published var handedness: String = {
+        if let saved = UserDefaults.standard.string(forKey: "handedness") { return saved }
+        return UserDefaults.standard.bool(forKey: "settingsOnLeft") ? "left" : "right"
+    }() {
+        didSet { UserDefaults.standard.set(handedness, forKey: "handedness") }
     }
+    var leftHanded: Bool { handedness == "left" }
     @Published var appearance = UserDefaults.standard.string(forKey: "appearance") ?? "system" {
         didSet { UserDefaults.standard.set(appearance, forKey: "appearance") }
     }
@@ -86,8 +94,6 @@ final class Library: ObservableObject {
     @Published var error: String?
     @Published var total = 0
     @Published var selected: Set<Int> = []
-    // Cells flagged red by the last "How am I doing?" check. Transient and
-    // session-only: any edit clears the marks; never persisted.
     @Published var message: String?
     // Last hint shown on the puzzle screen: the technique card plus the cells
     // it reasons about. Cleared by the next edit or by dismissing the card.
