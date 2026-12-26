@@ -32,5 +32,9 @@ jobs:
         run: |
           swiftc DailyKiller/Model.swift Tests/InputTests.swift -o "$RUNNER_TEMP/input-tests"
           "$RUNNER_TEMP/input-tests"
+      - name: Test candidate fill
+        run: |
+          swiftc DailyKiller/Model.swift Tests/FillTests.swift -o "$RUNNER_TEMP/fill-tests"
+          "$RUNNER_TEMP/fill-tests" Tests/fixtures.json
       - name: Build for iOS Simulator
         run: xcodebuild -project DailyKiller.xcodeproj -scheme DailyKiller -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/DerivedData" build

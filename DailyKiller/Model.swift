@@ -327,3 +327,89 @@ enum Combinations {
         return result
     }
 }
+
+// Candidate fill: derive the possible digits for one cell from the puzzle's
+// fixed clues only — its row, column, box givens and its cage sum. Player
+// entries (big values and pencil marks) are deliberately ignored, so a guess
+// elsewhere can never poison this cell's candidates.
+enum CandidateFill {
+    static func mask(for cell: Int, in puzzle: Puzzle) -> UInt16 {
+        let n = puzzle.size
+        guard (0..<puzzle.count).contains(cell), puzzle.given(cell) == 0 else { return 0 }
+        let full: UInt16 = (1 << UInt16(n)) - 1
+
+        func houseGivens(_ c: Int) -> UInt16 {
+            var used: UInt16 = 0
+            let r = c / n, col = c % n
+            for k in 0..<n {
+                let rowDigit = puzzle.given(k * n + col)
+                if rowDigit > 0 { used |= 1 << UInt16(rowDigit - 1) }
+                let colDigit = puzzle.given(r * n + k)
+                if colDigit > 0 { used |= 1 << UInt16(colDigit - 1) }
+            }
+            let br = (r / puzzle.boxRows) * puzzle.boxRows
+            let bc = (col / puzzle.boxCols) * puzzle.boxCols
+            for rr in br..<(br + puzzle.boxRows) {
+                for cc in bc..<(bc + puzzle.boxCols) {
+                    let g = puzzle.given(rr * n + cc)
+                    if g > 0 { used |= 1 << UInt16(g - 1) }
+                }
+            }
+            return used
+        }
+
+        let cage = puzzle.cage(cell)
+        guard cage >= 0, let cells = puzzle.cache.cellsByCage(for: puzzle)[cage] else {
+            return full & ~houseGivens(cell)
+        }
+
+        var cageGivens: UInt16 = 0
+        for c in cells {
+            let g = puzzle.given(c)
+            if g > 0 { cageGivens |= 1 << UInt16(g - 1) }
+        }
+        var base: [Int: UInt16] = [:]
+        for c in cells {
+            let g = puzzle.given(c)
+            base[c] = g > 0 ? (1 << UInt16(g - 1)) : (full & ~houseGivens(c) & ~cageGivens)
+        }
+        let sum = puzzle.sums[cage]
+        guard sum > 0 else { return base[cell] ?? 0 }
+
+        let blanks = cells.filter { puzzle.given($0) == 0 }
+        var allowed: UInt16 = 0
+        for combo in Combinations.generate(sum: sum, size: cells.count, maxDigit: n) {
+            var comboMask: UInt16 = 0
+            for d in combo { comboMask |= 1 << UInt16(d - 1) }
+            // Every cage given is fixed and must belong to the combination.
+            guard comboMask & cageGivens == cageGivens else { continue }
+            var options = base[cell]! & comboMask
+            while options != 0 {
+                let bit = UInt16(1) << UInt16(options.trailingZeroBitCount)
+                options ^= bit
+                if complete(blanks: blanks, excluding: cell,
+                            remaining: comboMask & ~bit, base: base) {
+                    allowed |= bit
+                }
+            }
+        }
+        return allowed
+    }
+
+    // Whether the remaining cage cells can take the remaining distinct digits
+    // without colliding with any row/column/box given.
+    private static func complete(blanks: [Int], excluding cell: Int,
+                                 remaining: UInt16, base: [Int: UInt16]) -> Bool {
+        func dfs(_ rest: [Int], _ digits: UInt16) -> Bool {
+            guard let first = rest.first else { return digits == 0 }
+            var options = base[first]! & digits
+            while options != 0 {
+                let bit = UInt16(1) << UInt16(options.trailingZeroBitCount)
+                options ^= bit
+                if dfs(Array(rest.dropFirst()), digits & ~bit) { return true }
+            }
+            return false
+        }
+        return dfs(blanks.filter { $0 != cell }, remaining)
+    }
+}

@@ -1404,7 +1404,7 @@ struct InputDock: View {
 
     private func toolHeader(height: CGFloat) -> some View {
         HStack(spacing: 0) {
-            toolButton(Loc.string("Hint"), active: false) { onHint() }
+            toolButton(Loc.string("Fill"), active: false) { lib.fillCandidates() }
             toolButton(Loc.string("Undo"), active: false) { lib.undo() }
             toolButton(Loc.string("Clear"), active: false) { lib.clearSelected() }
         }

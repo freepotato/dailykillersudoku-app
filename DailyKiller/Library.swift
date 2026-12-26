@@ -550,6 +550,33 @@ final class Library: ObservableObject {
         persist()
         if progress.completed { Haptics.solved() } else { Haptics.digit() }
     }
+    // Fill the selected editable cells with every candidate allowed by the
+    // puzzle's own clues (row/column/box givens and cage sum). Other cells and
+    // their player-entered values/notes are never consulted or modified.
+    func fillCandidates() {
+        guard let p = current, !progress.completed, !timerPaused else { return }
+        let editable = selected.filter { p.given($0) == 0 }
+        guard !editable.isEmpty else { return }
+        var next = progress
+        var changed = false
+        for i in editable {
+            let mask = CandidateFill.mask(for: i, in: p)
+            let single = mask.nonzeroBitCount == 1
+            let value: UInt8 = single ? UInt8(mask.trailingZeroBitCount + 1) : 0
+            if next.values[i] != value || next.notes[i] != mask {
+                next.values[i] = value
+                next.notes[i] = mask
+                changed = true
+            }
+        }
+        guard changed else { return }
+        pushUndo()
+        progress = next
+        dismissHint()
+        updateCompletion()
+        persist()
+        Haptics.digit()
+    }
     // Snapshots are capped so a long session cannot grow memory without bound.
     private func pushUndo() {
         undoStack.append(progress)
