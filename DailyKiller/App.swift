@@ -1004,7 +1004,6 @@ struct PuzzleScreen: View {
                     SudokuBoard(puzzle: puzzle,
                                 progress: lib.progress,
                                 selected: lib.selected,
-                                wrongCells: lib.wrongCells,
                                 hintCells: lib.hintCells,
                                 hintTarget: lib.hintStep?.cell,
                                 palette: palette) { i, extend in

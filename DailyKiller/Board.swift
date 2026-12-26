@@ -57,8 +57,6 @@ struct Palette {
     let sumInk: Color
     let selection: Color
     let match: Color
-    let errorFill: Color
-    let errorInk: Color
     let grid: Color
     let cage: Color
     let draft: Color
@@ -71,8 +69,8 @@ struct Palette {
         scheme == .dark ? .dark : .light
     }
 
-    // Opaque result of painting a translucent cell overlay (selection / error /
-    // match) over the board paper. The sum-label masking patch must fill with
+    // Opaque result of painting a translucent cell overlay (selection / match /
+    // hint) over the board paper. The sum-label masking patch must fill with
     // this single opaque color: filling paper then a translucent overlay leaves
     // an antialiased dark seam along the patch's fractional edges.
     func cellOverlayColor(_ overlay: Color) -> Color {
@@ -99,8 +97,6 @@ struct Palette {
         sumInk: .black,
         selection: Color(red: 0.831, green: 0.416, blue: 0.831).opacity(0.72),
         match: Color(red: 0.941, green: 0.471, blue: 0.941).opacity(0.16),
-        errorFill: Color(red: 0.90, green: 0.20, blue: 0.20).opacity(0.18),
-        errorInk: Color(red: 0.82, green: 0.16, blue: 0.16),
         grid: Color(white: 0.05),
         cage: Color(white: 0.08),
         draft: Color(red: 0.212, green: 0.212, blue: 0.525),
@@ -121,8 +117,6 @@ struct Palette {
         sumInk: .white,
         selection: Color(red: 0.627, green: 0.0, blue: 0.627).opacity(0.85),
         match: Color(red: 0.627, green: 0.0, blue: 0.627).opacity(0.28),
-        errorFill: Color(red: 1.0, green: 0.28, blue: 0.28).opacity(0.30),
-        errorInk: Color(red: 1.0, green: 0.48, blue: 0.48),
         grid: Color(white: 0.87),
         cage: Color(white: 0.93),
         draft: Color(red: 0.933, green: 0.933, blue: 1.0),
@@ -229,7 +223,6 @@ struct BoardCanvas: View {
     let puzzle: Puzzle
     let progress: Progress
     let selected: Set<Int>
-    var wrongCells: Set<Int> = []
     // Cells the current hint reasons about, and the cell it fills.
     var hintCells: Set<Int> = []
     var hintTarget: Int? = nil
@@ -290,8 +283,6 @@ struct BoardCanvas: View {
             let r = cellRect(i)
             if selected.contains(i) {
                 ctx.fill(Path(r), with: .color(palette.selection))
-            } else if wrongCells.contains(i) {
-                ctx.fill(Path(r), with: .color(palette.errorFill))
             } else if selectedValue != 0 && value(i) == selectedValue {
                 ctx.fill(Path(r), with: .color(palette.match))
             } else if hintCells.contains(i) {
@@ -304,7 +295,6 @@ struct BoardCanvas: View {
         // foreign square on a selected / flagged / matching cell.
         func labelOverlay(_ i: Int) -> Color? {
             if selected.contains(i) { return palette.selection }
-            if wrongCells.contains(i) { return palette.errorFill }
             if selectedValue != 0 && value(i) == selectedValue { return palette.match }
             if hintCells.contains(i) { return palette.hintFill }
             return nil
@@ -492,9 +482,8 @@ struct BoardCanvas: View {
                     drawText(Text(String(v)).font(.system(size: w * 0.58, weight: .bold)).foregroundColor(palette.sumInk),
                              at: CGPoint(x: r.midX, y: r.midY + w * 0.02))
                 } else {
-                    let wrong = wrongCells.contains(i)
                     drawText(Text(String(v)).font(.custom("Delius", size: w * 0.60))
-                        .foregroundColor(wrong ? palette.errorInk : palette.valueInk),
+                        .foregroundColor(palette.valueInk),
                              at: CGPoint(x: r.midX, y: r.midY + w * 0.03))
                 }
             } else {
@@ -524,7 +513,6 @@ struct SudokuBoard: View {
     let puzzle: Puzzle
     let progress: Progress
     let selected: Set<Int>
-    var wrongCells: Set<Int> = []
     var hintCells: Set<Int> = []
     var hintTarget: Int? = nil
     let palette: Palette
@@ -543,7 +531,6 @@ struct SudokuBoard: View {
             BoardCanvas(puzzle: puzzle,
                         progress: progress,
                         selected: selected,
-                        wrongCells: wrongCells,
                         hintCells: hintCells,
                         hintTarget: hintTarget,
                         palette: palette)

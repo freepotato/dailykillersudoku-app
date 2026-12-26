@@ -88,7 +88,6 @@ final class Library: ObservableObject {
     @Published var selected: Set<Int> = []
     // Cells flagged red by the last "How am I doing?" check. Transient and
     // session-only: any edit clears the marks; never persisted.
-    @Published var wrongCells: Set<Int> = []
     @Published var message: String?
     // Last hint shown on the puzzle screen: the technique card plus the cells
     // it reasons about. Cleared by the next edit or by dismissing the card.
@@ -453,7 +452,6 @@ final class Library: ObservableObject {
         current = p
         selected = []; undoStack = []
         loadDisabledCombinations(p.id)
-        wrongCells = []
         hintStep = nil; hintCells = []
         // Prefer the database clock; fall back to the legacy UserDefaults value
         // once so upgrades keep the time already spent on a puzzle.
@@ -530,8 +528,6 @@ final class Library: ObservableObject {
     }
     private func persist() {
         guard let p = current else { return }
-        // Any saved edit supersedes the previous check's error highlights.
-        wrongCells = []
         do { try store?.save(progress, id: p.id) }
         catch { self.error = Loc.format("Could not save progress: %@", error.localizedDescription) }
     }
@@ -629,7 +625,6 @@ final class Library: ObservableObject {
     func check() {
         guard let p = current else { return }
         let wrong = (0..<p.count).filter { progress.values[$0] != 0 && Int(progress.values[$0]) != p.answer($0) }
-        wrongCells = Set(wrong)
         message = wrong.isEmpty
             ? Loc.string("All entered values are correct.")
             : Loc.format("%ld incorrect value(s).", wrong.count)
